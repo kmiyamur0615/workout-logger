@@ -752,8 +752,13 @@ export const BodyMetricsPage: React.FC<BodyMetricsPageProps> = ({
   }, [aggregatedBuckets]);
 
   // Appleヘルスケア取得ショートカットの起動
+  // ※末尾に # を付与してURLフラグメント経由で受け取ることで、大量の履歴データ同期時にもサーバーへ長いURLクエリが送信されず「URI too long (HTTP 414)」エラーを回避する
   const handleFetchFromHealth = () => {
-    const currentOrigin = window.location.origin + window.location.pathname;
+    const baseUrl = window.location.origin + window.location.pathname;
+    if (window.location.hash || window.location.search) {
+      window.history.replaceState({}, document.title, baseUrl);
+    }
+    const currentOrigin = `${baseUrl}#`;
     const shortcutName = 'GetWeightFromHealth';
     const targetUrl = `shortcuts://run-shortcut?name=${encodeURIComponent(shortcutName)}&input=text&text=${encodeURIComponent(currentOrigin)}`;
     window.location.href = targetUrl;
@@ -1269,7 +1274,7 @@ export const BodyMetricsPage: React.FC<BodyMetricsPageProps> = ({
                     「<strong>URL</strong>」アクションを追加し、「変数を選択（マジック変数）」から以下のように配置します：
                   </p>
                   <div className="p-2.5 rounded-xl bg-dark-950 border border-dark-750 font-mono text-[10px] text-cyan-300 break-all">
-                    [ショートカットの入力]?weight=[①のサンプル]&amp;muscle=[②のサンプル]&amp;fat=[③のサンプル]
+                    [ショートカットの入力]#weight=[①のサンプル]&amp;muscle=[②のサンプル]&amp;fat=[③のサンプル]
                   </div>
                   <div className="text-[10px] text-slate-300 space-y-1">
                     <p>
@@ -1278,13 +1283,14 @@ export const BodyMetricsPage: React.FC<BodyMetricsPageProps> = ({
                     <ul className="list-disc list-inside text-slate-400 space-y-0.5">
                       <li><code>weight</code> / <code>muscle</code> / <code>fat</code> の3つのバブルをそれぞれタップ ➔「<strong>値</strong>」を選択（単位・空白を除外）</li>
                       <li>※同じURL欄に <code>[①のサンプル]</code> を2回入れて片方を「開始日」にすると、iOSの仕様で <code>weight</code> 側も「開始日」に連動して変わってしまうため、通常取得では <code>&amp;date=</code> は不要です（自動で本日日付になります）。</li>
+                      <li>※ <code>?</code> ではなく <code>#</code>（URLハッシュ）を使うことで、過去データを大量に一括同期した際にもサーバー側の「<strong>URI too long</strong>」エラーを完全に回避できます（アプリ内の取得ボタンから起動した場合は自動で <code>#</code> が付与されるため既存の <code>?</code> 設定でもそのまま動作します）。</li>
                     </ul>
                   </div>
                   <button
                     type="button"
                     onClick={() => {
                       navigator.clipboard?.writeText(
-                        '?weight=&muscle=&fat='
+                        '#weight=&muscle=&fat='
                       );
                       setCopiedUrlTemplate(true);
                       setTimeout(() => setCopiedUrlTemplate(false), 2000);
@@ -1294,12 +1300,12 @@ export const BodyMetricsPage: React.FC<BodyMetricsPageProps> = ({
                     {copiedUrlTemplate ? (
                       <>
                         <Check className="w-3.5 h-3.5 text-brand-neon" />
-                        <span className="text-brand-neon">クエリ文字列をコピーしました</span>
+                        <span className="text-brand-neon">パラメータ文字列をコピーしました</span>
                       </>
                     ) : (
                       <>
                         <Copy className="w-3.5 h-3.5 text-cyan-400" />
-                        <span>?weight=&amp;muscle=&amp;fat= をコピー</span>
+                        <span>#weight=&amp;muscle=&amp;fat= をコピー</span>
                       </>
                     )}
                   </button>
@@ -1313,7 +1319,7 @@ export const BodyMetricsPage: React.FC<BodyMetricsPageProps> = ({
                     最後に Safari の「<strong>URLを開く</strong>」アクションを追加して完了です。
                   </p>
                   <p className="text-[10px] text-slate-400 pt-1">
-                    💡 過去の履歴（30〜90件）を一括インポートする場合は、「テキスト」アクションを<strong>①数値用（<code>weight=...&amp;muscle=...&amp;fat=...</code>）</strong>と<strong>②日付用（<code>[①のテキスト]&amp;date=...&amp;mdate=...&amp;fdate=...</code>）</strong>の2つに分けてから「URLをエンコード」に通すと、「値」と「開始日」が干渉せず全項目を正確な日付で取り込めます（詳細は <code>shortcuts/README.md</code> 参照）。
+                    💡 過去の履歴を一括インポートする場合は、「テキスト」アクションを<strong>①数値用（<code>weight=...&amp;muscle=...&amp;fat=...</code>）</strong>と<strong>②日付用（<code>[①のテキスト]&amp;date=...&amp;mdate=...&amp;fdate=...</code>）</strong>の2つに分けてから「URLをエンコード」に通し、URLアクションに <code>[ショートカットの入力]#bulk=[URLエンコードされたテキスト]</code> と指定してください（詳細は <code>shortcuts/README.md</code> 参照）。
                   </p>
                 </div>
               </div>

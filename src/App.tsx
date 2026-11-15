@@ -447,21 +447,24 @@ export function App() {
 
   // 初回データ読み込み ＆ 自動同期
   useEffect(() => {
-    // URLに ?weight=XX.X&muscle=YY.Y&fat=ZZ.Z 等が付与されている場合は自動反映
-    const syncedBody = StorageService.checkUrlBodyMetricsParam();
-    const currentSettings = StorageService.getSettings();
-    setSettings(currentSettings);
-    setBodyMetrics(StorageService.getBodyMetrics());
+    let lastAutoSync = Date.now();
 
-    if (syncedBody) {
-      // ヘルスケアからの共有時は「体組成」タブを即座に表示
+    // URL（#ハッシュ または ?クエリ）に体組成データが付与されている場合は自動反映
+    const consumeUrlBodyMetrics = (): boolean => {
+      const syncedBody = StorageService.checkUrlBodyMetricsParam();
+      if (!syncedBody) return false;
+
+      lastAutoSync = Date.now();
+      const latestSettings = StorageService.getSettings();
+      setSettings(latestSettings);
+      setBodyMetrics(StorageService.getBodyMetrics());
       setCurrentTab('body');
 
-      if (currentSettings.gasWebAppUrl) {
-        GasApiService.syncBodyMetrics(currentSettings.gasWebAppUrl, syncedBody.syncedLogs).catch(e =>
+      if (latestSettings.gasWebAppUrl) {
+        GasApiService.syncBodyMetrics(latestSettings.gasWebAppUrl, syncedBody.syncedLogs).catch(e =>
           console.error('体組成取得後のGAS同期失敗:', e)
         );
-        GasApiService.syncProfile(currentSettings.gasWebAppUrl, currentSettings.profile).catch(e =>
+        GasApiService.syncProfile(latestSettings.gasWebAppUrl, latestSettings.profile).catch(e =>
           console.error('プロフィール体重のGAS同期失敗:', e)
         );
       }
@@ -473,7 +476,14 @@ export function App() {
       if (latest.bodyFatPct !== undefined) details.push(`体脂肪率: ${latest.bodyFatPct} %`);
       const countNote = syncedBody.syncedLogs.length > 1 ? `（計 ${syncedBody.syncedLogs.length} 日分）` : '';
       alert(`Appleヘルスケアから体組成データを取得・反映しました！${countNote}\n${details.join(' / ')}`);
-    }
+      return true;
+    };
+
+    consumeUrlBodyMetrics();
+
+    const currentSettings = StorageService.getSettings();
+    setSettings(currentSettings);
+    setBodyMetrics(StorageService.getBodyMetrics());
 
     const initialSessions = StorageService.getPastSessions();
     setExercises(StorageService.getExercises());
@@ -490,19 +500,35 @@ export function App() {
       handleSyncGAS({ silent: true });
     }
 
+    // URLハッシュ(#)変更時や履歴遷移時にもヘルスケア共有データを即座に取り込む（ページ再読込不要・URI too long回避）
+    const handleUrlOrFocusChange = () => {
+      consumeUrlBodyMetrics();
+    };
+
     // iPhone PWAをホーム画面から再度開いた（フォアグラウンド復帰）際にも自動同期
-    let lastAutoSync = Date.now();
     const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible' && Date.now() - lastAutoSync > 15000) {
-        lastAutoSync = Date.now();
-        const latestSettings = StorageService.getSettings();
-        if (latestSettings.gasWebAppUrl) {
-          handleSyncGAS({ silent: true });
+      if (document.visibilityState === 'visible') {
+        if (consumeUrlBodyMetrics()) {
+          return;
+        }
+        if (Date.now() - lastAutoSync > 15000) {
+          lastAutoSync = Date.now();
+          const latestSettings = StorageService.getSettings();
+          if (latestSettings.gasWebAppUrl) {
+            handleSyncGAS({ silent: true });
+          }
         }
       }
     };
+
+    window.addEventListener('hashchange', handleUrlOrFocusChange);
+    window.addEventListener('popstate', handleUrlOrFocusChange);
+    window.addEventListener('focus', handleUrlOrFocusChange);
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
+      window.removeEventListener('hashchange', handleUrlOrFocusChange);
+      window.removeEventListener('popstate', handleUrlOrFocusChange);
+      window.removeEventListener('focus', handleUrlOrFocusChange);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, []);

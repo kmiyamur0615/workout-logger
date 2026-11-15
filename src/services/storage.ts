@@ -341,25 +341,69 @@ export const StorageService = {
     return undefined;
   },
 
-  // URLクエリパラメータから体組成データ（体重・筋肉量・体脂肪率・日付、単一または複数日分）を取得・反映
+  // URLクエリパラメータまたはURLハッシュ(#)から体組成データ（体重・筋肉量・体脂肪率・日付、単一または複数日分）を取得・反映
+  // ※ # (URLフラグメント) 経由で受け取ることで、大量の過去履歴インポート時にもサーバーへクエリが送信されず HTTP 414 (URI too long) を回避できる
   checkUrlBodyMetricsParam(): { syncedLogs: BodyMetricLog[]; latestLog: BodyMetricLog } | null {
     try {
-      let params = new URLSearchParams(window.location.search);
+      const rawHash = window.location.hash ? window.location.hash.replace(/^[#?&\s]+/, '') : '';
+      const rawSearch = window.location.search ? window.location.search.replace(/^[?#&\s]+/, '') : '';
+      const rawQuery = [rawHash, rawSearch].filter(Boolean).join('&');
+      if (!rawQuery) {
+        return null;
+      }
+
+      const decodeMultiLayer = (str: string): string => {
+        let current = str;
+        for (let i = 0; i < 3; i++) {
+          if (current.includes('=') && !/%(?:3D|26|25|0A|0D)/i.test(current)) {
+            break;
+          }
+          try {
+            const next = decodeURIComponent(current.replace(/\+/g, ' '));
+            if (next === current) break;
+            current = next;
+          } catch {
+            break;
+          }
+        }
+        return current;
+      };
+
+      let params = new URLSearchParams(rawQuery);
       const bulkParam = params.get('bulk') || params.get('q') || params.get('data');
-      if (bulkParam && bulkParam.includes('=')) {
-        params = new URLSearchParams(bulkParam);
+      if (bulkParam) {
+        const decodedBulk = decodeMultiLayer(bulkParam).replace(/^[#?&\s]+/, '');
+        if (decodedBulk.includes('=')) {
+          const bulkParams = new URLSearchParams(decodedBulk);
+          bulkParams.forEach((val, key) => {
+            if (!params.get(key)) {
+              params.set(key, val);
+            }
+          });
+        }
       } else if (
         !params.get('weight') &&
         !params.get('weights') &&
         !params.get('w') &&
         !params.get('muscle') &&
         !params.get('fat') &&
-        window.location.search.includes('%3D')
+        rawQuery.includes('%')
       ) {
-        try {
-          params = new URLSearchParams(decodeURIComponent(window.location.search.slice(1)));
-        } catch {
-          // デコード失敗時は通常のparamsを維持
+        const decodedQuery = decodeMultiLayer(rawQuery).replace(/^[#?&\s]+/, '');
+        if (decodedQuery.includes('=')) {
+          params = new URLSearchParams(decodedQuery);
+          const innerBulk = params.get('bulk') || params.get('q') || params.get('data');
+          if (innerBulk) {
+            const decodedInner = decodeMultiLayer(innerBulk).replace(/^[#?&\s]+/, '');
+            if (decodedInner.includes('=')) {
+              const innerParams = new URLSearchParams(decodedInner);
+              innerParams.forEach((val, key) => {
+                if (!params.get(key)) {
+                  params.set(key, val);
+                }
+              });
+            }
+          }
         }
       }
 

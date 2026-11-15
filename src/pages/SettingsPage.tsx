@@ -169,7 +169,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
   const handleFetchWeightFromHealth = () => {
     commitProfileChange(height, weight, true);
-    const currentOrigin = window.location.origin + window.location.pathname;
+    const baseUrl = window.location.origin + window.location.pathname;
+    if (window.location.hash || window.location.search) {
+      window.history.replaceState({}, document.title, baseUrl);
+    }
+    const currentOrigin = `${baseUrl}#`;
     const shortcutCmd = `GetWeightFromHealth`;
     const targetUrl = `shortcuts://run-shortcut?name=${encodeURIComponent(shortcutCmd)}&input=text&text=${encodeURIComponent(currentOrigin)}`;
     window.location.href = targetUrl;
