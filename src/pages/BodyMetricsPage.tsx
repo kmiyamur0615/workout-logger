@@ -129,6 +129,62 @@ function round1(val: number): number {
   return Math.round(val * 10) / 10;
 }
 
+// Y軸の目盛りをキリの良い整数ステップ (1 / 2 / 5 / 10 / 20) で等間隔に算出
+function computeNiceYAxis(
+  minVal: number,
+  maxVal: number,
+  compact: boolean = false
+): { yMin: number; yMax: number; yRange: number; yTicks: number[]; step: number } {
+  const rawSpread = Math.max(0, maxVal - minVal);
+  // データ点が上下の枠線に張り付かないよう少し余白を持たせる
+  const pad = Math.max(0.2, rawSpread * 0.08);
+  const targetMin = minVal - pad;
+  const targetMax = maxVal + pad;
+
+  const maxIntervals = compact ? 4 : 5;
+  const minIntervals = 3;
+  const candidateSteps = [1, 2, 5, 10, 20, 50];
+
+  for (const step of candidateSteps) {
+    let yMin = Math.floor(targetMin / step) * step;
+    let yMax = Math.ceil(targetMax / step) * step;
+    let intervals = Math.round((yMax - yMin) / step);
+
+    // 変動幅が小さく目盛り数が minIntervals 未満の場合は上下にバランスよく広げる
+    while (intervals < minIntervals) {
+      const distBottom = minVal - yMin;
+      const distTop = yMax - maxVal;
+      if (distBottom <= distTop && yMin - step >= 0) {
+        yMin -= step;
+      } else {
+        yMax += step;
+      }
+      intervals = Math.round((yMax - yMin) / step);
+    }
+
+    if (intervals <= maxIntervals) {
+      const yTicks: number[] = [];
+      for (let i = 0; i <= intervals; i++) {
+        yTicks.push(yMin + i * step);
+      }
+      return {
+        yMin,
+        yMax,
+        yRange: Math.max(1, yMax - yMin),
+        yTicks,
+        step,
+      };
+    }
+  }
+
+  const step = 50;
+  const yMin = Math.floor(targetMin / step) * step;
+  const yMax = Math.max(yMin + step * 3, Math.ceil(targetMax / step) * step);
+  const intervals = Math.round((yMax - yMin) / step);
+  const yTicks = Array.from({ length: intervals + 1 }, (_, i) => yMin + i * step);
+  return { yMin, yMax, yRange: Math.max(1, yMax - yMin), yTicks, step };
+}
+
 // デモ表示用のサンプルデータ生成（過去120日分、メモリ上のみでストレージやGASは一切汚さない）
 function buildDemoMetrics(): BodyMetricLog[] {
   const today = new Date();
@@ -169,6 +225,7 @@ interface SingleMetricChartProps {
   selectedKey: string | null;
   onSelectKey: (key: string | null) => void;
   compact?: boolean;
+  fixedBounds?: { min: number; max: number };
 }
 
 const SingleMetricChart: React.FC<SingleMetricChartProps> = ({
@@ -179,6 +236,7 @@ const SingleMetricChart: React.FC<SingleMetricChartProps> = ({
   selectedKey,
   onSelectKey,
   compact = false,
+  fixedBounds,
 }) => {
   const meta = METRIC_META[metric];
 
@@ -261,17 +319,17 @@ const SingleMetricChart: React.FC<SingleMetricChartProps> = ({
   // SVG座標計算
   const width = 360;
   const height = compact ? 145 : 195;
-  const padLeft = 38;
+  const padLeft = 36;
   const padRight = 14;
   const padTop = 16;
   const padBottom = 26;
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
 
-  const spread = Math.max(0.8, maxVal - minVal);
-  const yMin = Math.floor((minVal - spread * 0.18) * 2) / 2;
-  const yMax = Math.ceil((maxVal + spread * 0.18) * 2) / 2;
-  const yRange = Math.max(0.5, yMax - yMin);
+  // 縦軸固定モード時は全期間の最小〜最大を基準にし、期間を切り替えてもスケールが変わらないようにする
+  const scaleMin = fixedBounds ? Math.min(fixedBounds.min, minVal) : minVal;
+  const scaleMax = fixedBounds ? Math.max(fixedBounds.max, maxVal) : maxVal;
+  const { yMin, yRange, yTicks } = computeNiceYAxis(scaleMin, scaleMax, compact);
 
   const getX = (idx: number) => {
     if (points.length === 1) return padLeft + plotW / 2;
@@ -322,9 +380,6 @@ const SingleMetricChart: React.FC<SingleMetricChartProps> = ({
           .map((val, idx) => `${idx === 0 ? 'M' : 'L'} ${getX(idx).toFixed(1)} ${getY(val).toFixed(1)}`)
           .join(' ')
       : '';
-
-  // Y軸グリッド線 (3本)
-  const yTicks = [yMin, round1((yMin + yMax) / 2), yMax];
 
   // X軸ラベルの間引き (最大5〜6個)
   const xLabelIndices = useMemo(() => {
@@ -425,27 +480,28 @@ const SingleMetricChart: React.FC<SingleMetricChartProps> = ({
             </linearGradient>
           </defs>
 
-          {/* Y軸グリッド線 & ラベル */}
+          {/* Y軸グリッド線 & ラベル (キリの良い整数目盛り) */}
           {yTicks.map((tick, i) => {
             const y = getY(tick);
+            const isEdge = i === 0 || i === yTicks.length - 1;
             return (
-              <g key={i}>
+              <g key={tick}>
                 <line
                   x1={padLeft}
                   y1={y}
                   x2={width - padRight}
                   y2={y}
                   stroke="#1e293b"
-                  strokeDasharray={i === 1 ? '3 3' : undefined}
+                  strokeDasharray={isEdge ? undefined : '3 3'}
                   strokeWidth="1"
                 />
                 <text
                   x={padLeft - 6}
                   y={y + 3.5}
                   textAnchor="end"
-                  className="fill-slate-500 text-[9px] font-mono"
+                  className="fill-slate-400 text-[9px] font-mono"
                 >
-                  {tick.toFixed(1)}
+                  {Number.isInteger(tick) ? tick : tick.toFixed(1)}
                 </text>
               </g>
             );
@@ -595,6 +651,7 @@ export const BodyMetricsPage: React.FC<BodyMetricsPageProps> = ({
   const [aggregation, setAggregation] = useState<AggregationMode>('daily');
   const [period, setPeriod] = useState<PeriodRange>('3m');
   const [showMovingAvg, setShowMovingAvg] = useState<boolean>(true);
+  const [fixYAxis, setFixYAxis] = useState<boolean>(true);
   const [selectedBucketKey, setSelectedBucketKey] = useState<string | null>(null);
   const [isGuideOpen, setIsGuideOpen] = useState<boolean>(false);
   const [isDemoMode, setIsDemoMode] = useState<boolean>(false);
@@ -609,6 +666,27 @@ export const BodyMetricsPage: React.FC<BodyMetricsPageProps> = ({
       .filter((m) => m && m.date)
       .sort((a, b) => a.date.localeCompare(b.date));
   }, [activeMetrics]);
+
+  // 全期間データの最小〜最大（期間や集計単位を切り替えてもY軸スケールを固定するための基準範囲）
+  const globalBoundsByMetric = useMemo<
+    Record<MetricKey, { min: number; max: number } | undefined>
+  >(() => {
+    const calcBounds = (getter: (l: BodyMetricLog) => number | undefined) => {
+      const vals = chronologicalLogs
+        .map(getter)
+        .filter((v): v is number => v !== undefined && v > 0);
+      if (vals.length === 0) return undefined;
+      return {
+        min: Math.min(...vals),
+        max: Math.max(...vals),
+      };
+    };
+    return {
+      weightKg: calcBounds((l) => l.weightKg),
+      muscleMassKg: calcBounds((l) => l.muscleMassKg),
+      bodyFatPct: calcBounds((l) => l.bodyFatPct),
+    };
+  }, [chronologicalLogs]);
 
   // 期間フィルタ適用
   const filteredDailyLogs = useMemo(() => {
@@ -996,19 +1074,33 @@ export const BodyMetricsPage: React.FC<BodyMetricsPageProps> = ({
             })}
           </div>
 
-          {aggregation === 'daily' && (
+          <div className="flex items-center gap-1">
             <button
               type="button"
-              onClick={() => setShowMovingAvg(!showMovingAvg)}
+              onClick={() => setFixYAxis(!fixYAxis)}
               className={`px-2 py-1 rounded-lg text-[10px] font-semibold border transition-all ${
-                showMovingAvg
-                  ? 'border-slate-500 text-slate-200 bg-dark-800'
+                fixYAxis
+                  ? 'border-cyan-500/50 text-cyan-300 bg-cyan-500/10'
                   : 'border-dark-800 text-slate-500 bg-dark-900/40'
               }`}
+              title="ON: 期間を変えても縦軸の目盛りを全期間基準で固定 / OFF: 選択中の期間に合わせて拡大"
             >
-              --- 7日平均線
+              {fixYAxis ? '縦軸固定' : '縦軸自動'}
             </button>
-          )}
+            {aggregation === 'daily' && (
+              <button
+                type="button"
+                onClick={() => setShowMovingAvg(!showMovingAvg)}
+                className={`px-2 py-1 rounded-lg text-[10px] font-semibold border transition-all ${
+                  showMovingAvg
+                    ? 'border-slate-500 text-slate-200 bg-dark-800'
+                    : 'border-dark-800 text-slate-500 bg-dark-900/40'
+                }`}
+              >
+                --- 7日平均線
+              </button>
+            )}
+          </div>
         </div>
 
         {/* 3. グラフ本体 */}
@@ -1052,6 +1144,7 @@ export const BodyMetricsPage: React.FC<BodyMetricsPageProps> = ({
                   selectedKey={selectedBucketKey}
                   onSelectKey={setSelectedBucketKey}
                   compact={true}
+                  fixedBounds={fixYAxis ? globalBoundsByMetric[key] : undefined}
                 />
               </div>
             ))}
@@ -1065,6 +1158,7 @@ export const BodyMetricsPage: React.FC<BodyMetricsPageProps> = ({
             selectedKey={selectedBucketKey}
             onSelectKey={setSelectedBucketKey}
             compact={false}
+            fixedBounds={fixYAxis ? globalBoundsByMetric[selectedMetric] : undefined}
           />
         )}
       </div>
