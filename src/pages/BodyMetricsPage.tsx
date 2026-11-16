@@ -99,6 +99,28 @@ function parseLocalDate(dateStr: string): Date {
   return new Date(y || 2026, (m || 1) - 1, d || 1);
 }
 
+// YYYY-MM-DD を整数日数（UTC基準の経過日数）に変換（タイムゾーンや夏時間の影響を受けない正確な日数差計算用）
+function dateToDayNumber(dateStr: string): number {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  return Math.round(Date.UTC(y || 2026, (m || 1) - 1, d || 1) / 86400000);
+}
+
+// 整数日数を YYYY-MM-DD に変換
+function dayNumberToDateStr(dayNum: number): string {
+  const dt = new Date(dayNum * 86400000);
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dt.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+const PERIOD_DAYS_MAP: Record<Exclude<PeriodRange, 'all'>, number> = {
+  '1m': 30,
+  '3m': 90,
+  '6m': 180,
+  '1y': 365,
+};
+
 // 日付が属する週の月曜日 (YYYY-MM-DD) を返す
 function getMondayDateKey(dateStr: string): string {
   const d = parseLocalDate(dateStr);
@@ -226,6 +248,7 @@ interface SingleMetricChartProps {
   onSelectKey: (key: string | null) => void;
   compact?: boolean;
   fixedBounds?: { min: number; max: number };
+  xDateRange?: { startDate: string; endDate: string };
 }
 
 const SingleMetricChart: React.FC<SingleMetricChartProps> = ({
@@ -237,10 +260,11 @@ const SingleMetricChart: React.FC<SingleMetricChartProps> = ({
   onSelectKey,
   compact = false,
   fixedBounds,
+  xDateRange,
 }) => {
   const meta = METRIC_META[metric];
 
-  // 該当メトリクスが存在するポイントのみ抽出
+  // 該当メトリクスが存在するポイントのみ抽出（実日数 dayNum を付与）
   const points = useMemo(() => {
     return buckets
       .map((b) => {
@@ -264,23 +288,38 @@ const SingleMetricChart: React.FC<SingleMetricChartProps> = ({
             : b.bodyFatMax;
         return {
           bucket: b,
+          dayNum: dateToDayNumber(b.sortDate),
           value: val,
           min: minVal ?? val,
           max: maxVal ?? val,
         };
       })
-      .filter((p): p is { bucket: AggregatedBucket; value: number; min: number; max: number } => p.value !== undefined && p.value > 0);
+      .filter(
+        (
+          p
+        ): p is {
+          bucket: AggregatedBucket;
+          dayNum: number;
+          value: number;
+          min: number;
+          max: number;
+        } => p.value !== undefined && p.value > 0
+      );
   }, [buckets, metric]);
 
-  // 日別モード時の7点移動平均
+  // 日別モード時のカレンダー7日間（その日を含む過去7日以内）の移動平均
   const movingAvgValues = useMemo(() => {
     if (aggregation !== 'daily' || !showMovingAvg || points.length < 2) return [];
-    const windowSize = Math.min(7, points.length);
-    return points.map((_, idx) => {
-      const start = Math.max(0, idx - windowSize + 1);
-      const slice = points.slice(start, idx + 1);
-      const sum = slice.reduce((acc, cur) => acc + cur.value, 0);
-      return round1(sum / slice.length);
+    return points.map((pt, idx) => {
+      const curDay = pt.dayNum;
+      let sum = 0;
+      let count = 0;
+      for (let j = idx; j >= 0; j--) {
+        if (curDay - points[j].dayNum > 6) break;
+        sum += points[j].value;
+        count++;
+      }
+      return count > 0 ? round1(sum / count) : pt.value;
     });
   }, [points, aggregation, showMovingAvg]);
 
@@ -331,9 +370,39 @@ const SingleMetricChart: React.FC<SingleMetricChartProps> = ({
   const scaleMax = fixedBounds ? Math.max(fixedBounds.max, maxVal) : maxVal;
   const { yMin, yRange, yTicks } = computeNiceYAxis(scaleMin, scaleMax, compact);
 
+  // 横軸のカレンダー基準日（選択した期間幅 startDate 〜 endDate を実日数でマッピング）
+  const { xMinDay, xMaxDay } = useMemo(() => {
+    const rawStart = xDateRange?.startDate || points[0].bucket.sortDate;
+    const rawEnd = xDateRange?.endDate || points[points.length - 1].bucket.sortDate;
+
+    const alignedStart =
+      aggregation === 'weekly'
+        ? getMondayDateKey(rawStart)
+        : aggregation === 'monthly'
+        ? `${rawStart.slice(0, 7)}-01`
+        : rawStart;
+    const alignedEnd =
+      aggregation === 'weekly'
+        ? getMondayDateKey(rawEnd)
+        : aggregation === 'monthly'
+        ? `${rawEnd.slice(0, 7)}-01`
+        : rawEnd;
+
+    const minD = Math.min(dateToDayNumber(alignedStart), points[0].dayNum);
+    const maxD = Math.max(dateToDayNumber(alignedEnd), points[points.length - 1].dayNum);
+    return { xMinDay: minD, xMaxDay: maxD };
+  }, [xDateRange, aggregation, points]);
+
+  const xDaySpan = Math.max(0, xMaxDay - xMinDay);
+
+  const getXByDay = (dayNum: number) => {
+    if (xDaySpan <= 0) return padLeft + plotW / 2;
+    const ratio = Math.max(0, Math.min(1, (dayNum - xMinDay) / xDaySpan));
+    return padLeft + ratio * plotW;
+  };
+
   const getX = (idx: number) => {
-    if (points.length === 1) return padLeft + plotW / 2;
-    return padLeft + (idx / (points.length - 1)) * plotW;
+    return getXByDay(points[idx].dayNum);
   };
 
   const getY = (val: number) => {
@@ -381,16 +450,33 @@ const SingleMetricChart: React.FC<SingleMetricChartProps> = ({
           .join(' ')
       : '';
 
-  // X軸ラベルの間引き (最大5〜6個)
-  const xLabelIndices = useMemo(() => {
-    if (points.length <= 5) return points.map((_, i) => i);
-    const count = 5;
-    const indices = new Set<number>([0, points.length - 1]);
-    for (let i = 1; i < count - 1; i++) {
-      indices.add(Math.round((i / (count - 1)) * (points.length - 1)));
+  // X軸のカレンダー等間隔目盛りラベル（最大5個、データがない期間も正確な日付間隔で表示）
+  const xAxisTicks = useMemo(() => {
+    if (xDaySpan <= 0) {
+      return [
+        {
+          x: padLeft + plotW / 2,
+          label: points[0].bucket.label,
+          align: 'middle' as const,
+        },
+      ];
     }
-    return Array.from(indices).sort((a, b) => a - b);
-  }, [points.length]);
+
+    const tickCount = 5;
+    const ticks: { x: number; label: string; align: 'start' | 'middle' | 'end' }[] = [];
+    for (let i = 0; i < tickCount; i++) {
+      const ratio = i / (tickCount - 1);
+      const dayNum = Math.round(xMinDay + ratio * xDaySpan);
+      const dateStr = dayNumberToDateStr(dayNum);
+      const label = formatShortMonthDay(dateStr);
+      ticks.push({
+        x: padLeft + ratio * plotW,
+        label,
+        align: i === 0 ? 'start' : i === tickCount - 1 ? 'end' : 'middle',
+      });
+    }
+    return ticks;
+  }, [xMinDay, xDaySpan, padLeft, plotW, points]);
 
   const gradientId = `grad-${metric}-${compact ? 'sm' : 'lg'}`;
 
@@ -582,28 +668,18 @@ const SingleMetricChart: React.FC<SingleMetricChartProps> = ({
             );
           })}
 
-          {/* X軸ラベル */}
-          {xLabelIndices.map((idx) => {
-            const c = coords[idx];
-            if (!c) return null;
-            return (
-              <text
-                key={idx}
-                x={c.x}
-                y={height - 6}
-                textAnchor={
-                  idx === 0 && points.length > 1
-                    ? 'start'
-                    : idx === points.length - 1 && points.length > 1
-                    ? 'end'
-                    : 'middle'
-                }
-                className="fill-slate-400 text-[9px] font-mono"
-              >
-                {points[idx].bucket.label}
-              </text>
-            );
-          })}
+          {/* X軸ラベル (カレンダー等間隔) */}
+          {xAxisTicks.map((tick, idx) => (
+            <text
+              key={idx}
+              x={tick.x}
+              y={height - 6}
+              textAnchor={tick.align}
+              className="fill-slate-400 text-[9px] font-mono"
+            >
+              {tick.label}
+            </text>
+          ))}
         </svg>
       </div>
 
@@ -688,31 +764,31 @@ export const BodyMetricsPage: React.FC<BodyMetricsPageProps> = ({
     };
   }, [chronologicalLogs]);
 
+  // 選択中の期間に応じた横軸のカレンダー開始日〜終了日（案B：選択した期間幅きっちり固定）
+  const xDateRange = useMemo<{ startDate: string; endDate: string } | undefined>(() => {
+    if (chronologicalLogs.length === 0) return undefined;
+    const endDate = chronologicalLogs[chronologicalLogs.length - 1].date;
+    if (period === 'all') {
+      return {
+        startDate: chronologicalLogs[0].date,
+        endDate,
+      };
+    }
+    const endDayNum = dateToDayNumber(endDate);
+    const startDate = dayNumberToDateStr(endDayNum - PERIOD_DAYS_MAP[period]);
+    return {
+      startDate,
+      endDate,
+    };
+  }, [chronologicalLogs, period]);
+
   // 期間フィルタ適用
   const filteredDailyLogs = useMemo(() => {
-    if (chronologicalLogs.length === 0) return [];
+    if (chronologicalLogs.length === 0 || !xDateRange) return [];
     if (period === 'all') return chronologicalLogs;
 
-    const latestDateStr = chronologicalLogs[chronologicalLogs.length - 1].date;
-    const latestDate = parseLocalDate(latestDateStr);
-    const daysMap: Record<Exclude<PeriodRange, 'all'>, number> = {
-      '1m': 31,
-      '3m': 92,
-      '6m': 183,
-      '1y': 366,
-    };
-    const cutoff = new Date(
-      latestDate.getFullYear(),
-      latestDate.getMonth(),
-      latestDate.getDate() - daysMap[period]
-    );
-    const y = cutoff.getFullYear();
-    const m = String(cutoff.getMonth() + 1).padStart(2, '0');
-    const d = String(cutoff.getDate()).padStart(2, '0');
-    const cutoffKey = `${y}-${m}-${d}`;
-
-    return chronologicalLogs.filter((l) => l.date >= cutoffKey);
-  }, [chronologicalLogs, period]);
+    return chronologicalLogs.filter((l) => l.date >= xDateRange.startDate);
+  }, [chronologicalLogs, period, xDateRange]);
 
   // 集計単位（日別 / 週平均 / 月平均）ごとのバケット生成（昇順）
   const aggregatedBuckets = useMemo<AggregatedBucket[]>(() => {
@@ -1145,6 +1221,7 @@ export const BodyMetricsPage: React.FC<BodyMetricsPageProps> = ({
                   onSelectKey={setSelectedBucketKey}
                   compact={true}
                   fixedBounds={fixYAxis ? globalBoundsByMetric[key] : undefined}
+                  xDateRange={xDateRange}
                 />
               </div>
             ))}
@@ -1159,6 +1236,7 @@ export const BodyMetricsPage: React.FC<BodyMetricsPageProps> = ({
             onSelectKey={setSelectedBucketKey}
             compact={false}
             fixedBounds={fixYAxis ? globalBoundsByMetric[selectedMetric] : undefined}
+            xDateRange={xDateRange}
           />
         )}
       </div>
