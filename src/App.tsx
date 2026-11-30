@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Header } from './components/Header';
 import { Navigation, TabType } from './components/Navigation';
 import { BodyMetricsPage } from './pages/BodyMetricsPage';
+import { NutritionPage } from './pages/NutritionPage';
 import { WorkoutPage } from './pages/WorkoutPage';
 import { CardioPage } from './pages/CardioPage';
 import { HistoryPage } from './pages/HistoryPage';
@@ -18,7 +19,11 @@ import {
   AppSettings,
   CardioType,
   CardioLog,
-  BodyMetricLog
+  BodyMetricLog,
+  MealLogItem,
+  FoodMasterItem,
+  NutritionGoalConfig,
+  UserProfile
 } from './types';
 
 export function App() {
@@ -36,6 +41,14 @@ export function App() {
   const [cardioTypes, setCardioTypes] = useState<CardioType[]>([]);
   const [cardioLogs, setCardioLogs] = useState<CardioLog[]>([]);
   const [bodyMetrics, setBodyMetrics] = useState<BodyMetricLog[]>([]);
+  const [mealLogs, setMealLogs] = useState<MealLogItem[]>([]);
+  const [foodMasters, setFoodMasters] = useState<FoodMasterItem[]>([]);
+  const [nutritionGoal, setNutritionGoal] = useState<NutritionGoalConfig>(() =>
+    StorageService.getNutritionGoal()
+  );
+  const [localGeminiApiKey, setLocalGeminiApiKey] = useState<string>(() =>
+    StorageService.getGeminiApiKey()
+  );
   const [settings, setSettings] = useState<AppSettings>(StorageService.getSettings());
   const [isSyncing, setIsSyncing] = useState(false);
 
@@ -285,7 +298,7 @@ export function App() {
         StorageService.saveCardioLogs(mergedCardio);
         setCardioLogs(mergedCardio);
 
-        // 5.5 身体データ (profile: 身長・体重) の双方向同期
+        // 5.5 身体データ (profile: 身長・体重・性別・生年月日・活動レベル) の双方向同期
         const latestSettings = StorageService.getSettings();
         const localProfile = latestSettings.profile;
         const remoteProfile =
@@ -294,6 +307,9 @@ export function App() {
                 heightCm: Number(data.profile.heightCm),
                 weightKg: Number(data.profile.weightKg),
                 weightUpdatedAt: data.profile.weightUpdatedAt ? String(data.profile.weightUpdatedAt) : undefined,
+                gender: data.profile.gender || localProfile.gender,
+                birthDate: data.profile.birthDate || localProfile.birthDate,
+                activityLevel: data.profile.activityLevel || localProfile.activityLevel,
               }
             : null;
 
@@ -309,7 +325,12 @@ export function App() {
           if (localIsDefault || (remoteTime > 0 && remoteTime > localTime)) {
             const updatedSettings: AppSettings = {
               ...latestSettings,
-              profile: remoteProfile,
+              profile: {
+                ...remoteProfile,
+                gender: data.profile.gender || localProfile.gender,
+                birthDate: data.profile.birthDate || localProfile.birthDate,
+                activityLevel: data.profile.activityLevel || localProfile.activityLevel,
+              },
             };
             StorageService.saveSettings(updatedSettings);
             setSettings(updatedSettings);
@@ -317,7 +338,10 @@ export function App() {
             !localIsDefault &&
             (localTime > remoteTime ||
               localProfile.heightCm !== remoteProfile.heightCm ||
-              localProfile.weightKg !== remoteProfile.weightKg)
+              localProfile.weightKg !== remoteProfile.weightKg ||
+              localProfile.gender !== data.profile.gender ||
+              localProfile.birthDate !== data.profile.birthDate ||
+              localProfile.activityLevel !== data.profile.activityLevel)
           ) {
             shouldUploadProfile = true;
           }
@@ -372,6 +396,133 @@ export function App() {
         StorageService.saveBodyMetrics(mergedBodyMetrics);
         setBodyMetrics(mergedBodyMetrics);
 
+        // 5.9 食事ログ (mealLogs) の双方向同期（削除済みIDの復活防止 ＆ ローカル編集の保護）
+        const remoteMealLogs: MealLogItem[] = Array.isArray(data.mealLogs) ? data.mealLogs : [];
+        const localMealLogs = StorageService.getMealLogs();
+        const deletedMealIdSet = new Set(StorageService.getDeletedMealIds());
+        const remoteMealIdSet = new Set(remoteMealLogs.map(m => m.id));
+
+        // すでにリモートからも消えている削除済みIDはクリーンアップし、残っているものは削除送信対象にする
+        const alreadyGoneMealIds = Array.from(deletedMealIdSet).filter(id => !remoteMealIdSet.has(id));
+        if (alreadyGoneMealIds.length > 0) {
+          StorageService.removeDeletedMealIds(alreadyGoneMealIds);
+        }
+        const remoteMealsToDelete = Array.from(deletedMealIdSet).filter(id => remoteMealIdSet.has(id));
+
+        const mealsToUpload: MealLogItem[] = [];
+        const mergedMealMap = new Map<string, MealLogItem>();
+        remoteMealLogs.forEach(m => {
+          if (m && m.id && !deletedMealIdSet.has(m.id)) {
+            mergedMealMap.set(m.id, m);
+          }
+        });
+
+        localMealLogs.forEach(m => {
+          if (!m || !m.id || deletedMealIdSet.has(m.id)) return;
+          const rem = mergedMealMap.get(m.id);
+          if (!rem) {
+            mergedMealMap.set(m.id, m);
+            mealsToUpload.push(m);
+          } else {
+            const localMTime = new Date(m.updatedAt || m.loggedAt || 0).getTime();
+            const remoteMTime = new Date(rem.updatedAt || rem.loggedAt || 0).getTime();
+            const hasDiff =
+              m.calories !== rem.calories ||
+              m.servings !== rem.servings ||
+              m.name !== rem.name ||
+              m.category !== rem.category ||
+              m.proteinG !== rem.proteinG ||
+              m.fatG !== rem.fatG ||
+              m.carbsG !== rem.carbsG ||
+              m.saltG !== rem.saltG ||
+              m.fiberG !== rem.fiberG ||
+              (m.note || '') !== (rem.note || '') ||
+              Boolean(m.isSyncedWithHealth) !== Boolean(rem.isSyncedWithHealth);
+
+            if (localMTime > remoteMTime || (m.isSyncedWithHealth && !rem.isSyncedWithHealth)) {
+              const winner: MealLogItem = {
+                ...m,
+                unitNutrition: m.unitNutrition || rem.unitNutrition,
+                isSyncedWithHealth: Boolean(m.isSyncedWithHealth || rem.isSyncedWithHealth),
+              };
+              mergedMealMap.set(m.id, winner);
+              if (hasDiff) {
+                mealsToUpload.push(winner);
+              }
+            } else {
+              mergedMealMap.set(m.id, {
+                ...rem,
+                unitNutrition: m.unitNutrition || rem.unitNutrition,
+                isSyncedWithHealth: Boolean(m.isSyncedWithHealth || rem.isSyncedWithHealth),
+              });
+            }
+          }
+        });
+        const mergedMealLogs = Array.from(mergedMealMap.values()).sort(
+          (a, b) => new Date(b.loggedAt || b.date).getTime() - new Date(a.loggedAt || a.date).getTime()
+        );
+        StorageService.saveMealLogs(mergedMealLogs);
+        setMealLogs(mergedMealLogs);
+
+        // 5.95 マイフード・定番セット (foodMasters) の双方向同期（削除保護 ＆ 使用回数マージ）
+        const remoteFoods: FoodMasterItem[] = Array.isArray(data.foodMasters) ? data.foodMasters : [];
+        const localFoods = StorageService.getFoodMasters();
+        const deletedFoodIdSet = new Set(StorageService.getDeletedFoodIds());
+        let mergedFoods = localFoods;
+        let shouldUploadFoods = false;
+
+        if (remoteFoods.length > 0) {
+          const foodMap = new Map<string, FoodMasterItem>();
+          remoteFoods.forEach(rf => {
+            if (!rf || !rf.id) return;
+            if (deletedFoodIdSet.has(rf.id)) {
+              shouldUploadFoods = true;
+              return;
+            }
+            foodMap.set(rf.id, rf);
+          });
+          localFoods.forEach(lf => {
+            if (!lf || !lf.id || deletedFoodIdSet.has(lf.id)) return;
+            const rf = foodMap.get(lf.id);
+            if (!rf) {
+              foodMap.set(lf.id, lf);
+              shouldUploadFoods = true;
+            } else {
+              const lTime = lf.updatedAt ? new Date(lf.updatedAt).getTime() : 0;
+              const rTime = rf.updatedAt ? new Date(rf.updatedAt).getTime() : 0;
+              const maxUsage = Math.max(lf.usageCount || 0, rf.usageCount || 0);
+              const base = lTime >= rTime ? lf : rf;
+              foodMap.set(lf.id, { ...base, usageCount: maxUsage });
+              if (lTime > rTime && (lf.name !== rf.name || lf.calories !== rf.calories)) {
+                shouldUploadFoods = true;
+              }
+            }
+          });
+          mergedFoods = Array.from(foodMap.values()).sort((a, b) => (b.usageCount || 0) - (a.usageCount || 0));
+          StorageService.saveFoodMasters(mergedFoods);
+          setFoodMasters(mergedFoods);
+        } else if (localFoods.length > 0) {
+          shouldUploadFoods = true;
+        }
+
+        // 5.98 栄養目標設定 (nutritionGoal) の双方向同期
+        const localGoal = StorageService.getNutritionGoal();
+        const remoteGoal: NutritionGoalConfig | null = data.nutritionGoal || null;
+        let shouldUploadGoal = false;
+        if (remoteGoal) {
+          const localGTime = localGoal.updatedAt ? new Date(localGoal.updatedAt).getTime() : 0;
+          const remoteGTime = remoteGoal.updatedAt ? new Date(remoteGoal.updatedAt).getTime() : 0;
+          if (remoteGTime > localGTime) {
+            const mergedGoal = { ...localGoal, ...remoteGoal };
+            StorageService.saveNutritionGoal(mergedGoal);
+            setNutritionGoal(mergedGoal);
+          } else if (localGTime > remoteGTime) {
+            shouldUploadGoal = true;
+          }
+        } else if (localGoal.updatedAt) {
+          shouldUploadGoal = true;
+        }
+
         // 6. ローカル未同期データの並列送信（ローカル保存完了後に実行し、alertで通信がブロックされる前に完了させる）
         const uploadPromises: Promise<any>[] = [];
         if (shouldUploadProfile) {
@@ -423,6 +574,40 @@ export function App() {
             )
           );
         }
+        if (mealsToUpload.length > 0) {
+          uploadPromises.push(
+            GasApiService.syncMealLogs(gasUrl, mealsToUpload).catch(e =>
+              console.error('ローカル食事ログのGAS同期失敗:', e)
+            )
+          );
+        }
+        for (const delMealId of remoteMealsToDelete) {
+          uploadPromises.push(
+            GasApiService.deleteMealLog(gasUrl, delMealId)
+              .then(ok => {
+                if (ok) StorageService.removeDeletedMealIds([delMealId]);
+              })
+              .catch(e => console.error('削除済み食事ログのGAS反映失敗:', e))
+          );
+        }
+        if (shouldUploadFoods) {
+          uploadPromises.push(
+            GasApiService.syncFoodMasters(gasUrl, mergedFoods)
+              .then(ok => {
+                if (ok && deletedFoodIdSet.size > 0) {
+                  StorageService.removeDeletedFoodIds(Array.from(deletedFoodIdSet));
+                }
+              })
+              .catch(e => console.error('マイフードのGAS同期失敗:', e))
+          );
+        }
+        if (shouldUploadGoal) {
+          uploadPromises.push(
+            GasApiService.syncNutritionGoal(gasUrl, StorageService.getNutritionGoal()).catch(e =>
+              console.error('栄養目標のGAS同期失敗:', e)
+            )
+          );
+        }
 
         if (uploadPromises.length > 0) {
           await Promise.allSettled(uploadPromises);
@@ -430,7 +615,7 @@ export function App() {
 
         if (!silent) {
           alert(
-            `スプレッドシートとの同期が完了しました！\n・筋トレ履歴: ${mergedSessions.length}件\n・有酸素ログ: ${mergedCardio.length}件\n・体組成ログ: ${mergedBodyMetrics.length}件\n・メニュー: ${mergedMenus.length}件`
+            `スプレッドシートとの同期が完了しました！\n・筋トレ履歴: ${mergedSessions.length}件\n・有酸素ログ: ${mergedCardio.length}件\n・食事ログ: ${mergedMealLogs.length}件\n・体組成ログ: ${mergedBodyMetrics.length}件\n・メニュー: ${mergedMenus.length}件`
           );
         }
       }
@@ -493,6 +678,9 @@ export function App() {
     setBodyParts(StorageService.recalculateBodyPartRecovery(initialSessions));
     setCardioTypes(StorageService.getCardioTypes());
     setCardioLogs(StorageService.getCardioLogs());
+    setMealLogs(StorageService.getMealLogs());
+    setFoodMasters(StorageService.getFoodMasters());
+    setNutritionGoal(StorageService.getNutritionGoal());
     setActiveSession(StorageService.getOrCreateTodaySession());
 
     // 起動時に自動でスプレッドシートから最新データを同期
@@ -722,6 +910,113 @@ export function App() {
     }
   };
 
+  // 食事ログ操作
+  const handleAddMealItems = (items: MealLogItem[]) => {
+    const updated = StorageService.addMealLogItems(items);
+    setMealLogs(updated);
+    const gasUrl = StorageService.getSettings().gasWebAppUrl;
+    if (gasUrl && items.length > 0) {
+      GasApiService.syncMealLogs(gasUrl, items).catch(err =>
+        console.error('GASへの食事ログ追加同期に失敗:', err)
+      );
+    }
+  };
+
+  const handleUpdateMealItem = (item: MealLogItem) => {
+    const updated = StorageService.updateMealLogItem(item);
+    setMealLogs(updated);
+    const gasUrl = StorageService.getSettings().gasWebAppUrl;
+    if (gasUrl) {
+      GasApiService.syncMealLogs(gasUrl, [item]).catch(err =>
+        console.error('GASへの食事ログ更新同期に失敗:', err)
+      );
+    }
+  };
+
+  const handleDeleteMealItem = (itemId: string) => {
+    const updated = StorageService.deleteMealLogItem(itemId);
+    setMealLogs(updated);
+    const gasUrl = StorageService.getSettings().gasWebAppUrl;
+    if (gasUrl) {
+      GasApiService.deleteMealLog(gasUrl, itemId)
+        .then(ok => {
+          if (ok) StorageService.removeDeletedMealIds([itemId]);
+        })
+        .catch(err => console.error('GASへの食事ログ削除同期に失敗:', err));
+    }
+  };
+
+  const handleMarkMealHealthSynced = (itemIds: string[]) => {
+    const updated = StorageService.markMealLogsSyncedWithHealth(itemIds);
+    setMealLogs(updated);
+    const syncedItems = updated.filter(i => itemIds.includes(i.id));
+    const gasUrl = StorageService.getSettings().gasWebAppUrl;
+    if (gasUrl && syncedItems.length > 0) {
+      GasApiService.syncMealLogs(gasUrl, syncedItems).catch(err =>
+        console.error('GASへの食事ヘルスケア同期フラグ更新に失敗:', err)
+      );
+    }
+  };
+
+  // マイフード・定番セット操作
+  const handleUpsertFoodMaster = (item: FoodMasterItem) => {
+    const updated = StorageService.upsertFoodMaster(item);
+    setFoodMasters(updated);
+    const gasUrl = StorageService.getSettings().gasWebAppUrl;
+    if (gasUrl) {
+      GasApiService.syncFoodMasters(gasUrl, updated).catch(err =>
+        console.error('GASへのマイフード同期に失敗:', err)
+      );
+    }
+  };
+
+  const handleDeleteFoodMaster = (id: string) => {
+    const updated = StorageService.deleteFoodMaster(id);
+    setFoodMasters(updated);
+    const gasUrl = StorageService.getSettings().gasWebAppUrl;
+    if (gasUrl) {
+      GasApiService.syncFoodMasters(gasUrl, updated)
+        .then(ok => {
+          if (ok) StorageService.removeDeletedFoodIds([id]);
+        })
+        .catch(err => console.error('GASへのマイフード削除同期に失敗:', err));
+    }
+  };
+
+  const handleRecordFoodMasterUsage = (id: string) => {
+    const updated = StorageService.recordFoodMasterUsage(id);
+    setFoodMasters(updated);
+  };
+
+  // 減量・栄養目標保存
+  const handleSaveNutritionGoal = (goal: NutritionGoalConfig) => {
+    StorageService.saveNutritionGoal(goal);
+    setNutritionGoal(goal);
+    const gasUrl = StorageService.getSettings().gasWebAppUrl;
+    if (gasUrl) {
+      GasApiService.syncNutritionGoal(gasUrl, goal).catch(err =>
+        console.error('GASへの栄養目標同期に失敗:', err)
+      );
+    }
+  };
+
+  const handleSaveUserProfileFromNutrition = (profile: UserProfile) => {
+    const updatedSettings: AppSettings = {
+      ...StorageService.getSettings(),
+      profile: {
+        ...profile,
+        weightUpdatedAt: new Date().toISOString(),
+      },
+    };
+    StorageService.saveSettings(updatedSettings);
+    setSettings(updatedSettings);
+    if (updatedSettings.gasWebAppUrl) {
+      GasApiService.syncProfile(updatedSettings.gasWebAppUrl, updatedSettings.profile).catch(err =>
+        console.error('GASへの身体データ同期に失敗:', err)
+      );
+    }
+  };
+
   const hasTodayExercises = activeSession.exercises.length > 0;
 
   return (
@@ -738,6 +1033,32 @@ export function App() {
             bodyMetrics={bodyMetrics}
             userProfile={settings.profile}
             onDeleteMetric={handleDeleteBodyMetric}
+          />
+        )}
+
+        {currentTab === 'nutrition' && (
+          <NutritionPage
+            mealLogs={mealLogs}
+            foodMasters={foodMasters}
+            nutritionGoal={nutritionGoal}
+            userProfile={settings.profile}
+            bodyMetrics={bodyMetrics}
+            workoutSessions={pastSessions}
+            cardioLogs={cardioLogs}
+            localGeminiApiKey={localGeminiApiKey}
+            gasUrl={settings.gasWebAppUrl}
+            geminiModel={settings.geminiModel}
+            nutritionShortcutName={settings.nutritionShortcutName || 'NutritionLoggerSync'}
+            hapticsEnabled={settings.hapticsEnabled}
+            onAddMealItems={handleAddMealItems}
+            onUpdateMealItem={handleUpdateMealItem}
+            onDeleteMealItem={handleDeleteMealItem}
+            onMarkMealHealthSynced={handleMarkMealHealthSynced}
+            onUpsertFoodMaster={handleUpsertFoodMaster}
+            onDeleteFoodMaster={handleDeleteFoodMaster}
+            onRecordFoodMasterUsage={handleRecordFoodMasterUsage}
+            onSaveNutritionGoal={handleSaveNutritionGoal}
+            onSaveUserProfile={handleSaveUserProfileFromNutrition}
           />
         )}
 
@@ -772,6 +1093,7 @@ export function App() {
           <HistoryPage
             sessions={pastSessions}
             cardioLogs={cardioLogs}
+            mealLogs={mealLogs}
             cardioTypes={cardioTypes}
             userProfile={settings.profile}
             onDeleteSession={handleDeletePastSession}
@@ -792,6 +1114,7 @@ export function App() {
             onSaveSettings={(s) => {
               StorageService.saveSettings(s);
               setSettings(s);
+              setLocalGeminiApiKey(StorageService.getGeminiApiKey());
               if (s.gasWebAppUrl && s.profile) {
                 GasApiService.syncProfile(s.gasWebAppUrl, s.profile).catch(err =>
                   console.error('GASへの身体データ同期に失敗:', err)
@@ -816,6 +1139,10 @@ export function App() {
         onChangeTab={(tab) => {
           setSettings(StorageService.getSettings());
           setBodyMetrics(StorageService.getBodyMetrics());
+          setMealLogs(StorageService.getMealLogs());
+          setFoodMasters(StorageService.getFoodMasters());
+          setNutritionGoal(StorageService.getNutritionGoal());
+          setLocalGeminiApiKey(StorageService.getGeminiApiKey());
           setCurrentTab(tab);
         }}
         hasActiveWorkout={hasTodayExercises}

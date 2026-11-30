@@ -128,11 +128,112 @@ export interface CardioLog {
   note?: string;
 }
 
-// ユーザープロフィール (体重・身長)
+export type Gender = 'male' | 'female';
+
+export type ActivityLevel = 'sedentary' | 'light' | 'moderate' | 'active';
+
+export type BmrFormula = 'mifflin' | 'katch_mcardle';
+
+export type WeightReferenceMode = 'latest' | 'moving_avg_7d';
+
+export type NutritionGoalMode = 'pace' | 'target_date' | 'manual';
+
+export type PfcTargetMode = 'weight_based' | 'ratio' | 'manual';
+
+export type MealCategory = 'breakfast' | 'lunch' | 'dinner' | 'snack';
+
+// ユーザープロフィール (体重・身長・性別・生年月日・活動レベル)
 export interface UserProfile {
   heightCm: number; // 身長 (cm)
   weightKg: number; // 体重 (kg)
   weightUpdatedAt?: string;
+  gender?: Gender;
+  birthDate?: string; // "YYYY-MM-DD"
+  age?: number; // 生年月日未設定時のフォールバック年齢
+  activityLevel?: ActivityLevel;
+}
+
+// 減量目標・栄養目標設定
+export interface NutritionGoalConfig {
+  bmrFormula: BmrFormula;
+  weightReference: WeightReferenceMode;
+  goalMode: NutritionGoalMode;
+  weeklyWeightChangeKg: number; // 例: -0.5, -0.25, 0, +0.25
+  targetWeightKg?: number;
+  targetDate?: string; // "YYYY-MM-DD"
+  manualCalories?: number;
+  pfcMode: PfcTargetMode;
+  proteinPerKg: number; // 体重1kgあたりのタンパク質 (g), デフォルト 2.0
+  fatRatioPct: number; // 脂質エネルギー比率 (%), デフォルト 25
+  proteinRatioPct: number; // 比率指定時のP (%), デフォルト 30
+  carbRatioPct: number; // 比率指定時のC (%), デフォルト 45
+  manualProteinG?: number;
+  manualFatG?: number;
+  manualCarbsG?: number;
+  saltLimitG: number; // 1日の塩分上限目標 (g)
+  fiberTargetG: number; // 1日の食物繊維目標 (g)
+  addExerciseCalories: boolean; // 運動消費カロリーを当日の摂取目標に上乗せするか
+  updatedAt?: string;
+}
+
+// 1人前（倍率 1.0x）あたりの基準栄養素（倍率変更時の丸め誤差・情報欠落防止用）
+export interface MealUnitNutrition {
+  calories: number;
+  proteinG: number;
+  fatG: number;
+  carbsG: number;
+  saltG: number;
+  fiberG?: number;
+}
+
+// 食事ログの1品目
+export interface MealLogItem {
+  id: string;
+  date: string; // "YYYY-MM-DD"
+  category: MealCategory;
+  name: string;
+  servings: number; // 分量倍率 (デフォルト 1)
+  calories: number; // kcal
+  proteinG: number; // g
+  fatG: number; // g
+  carbsG: number; // g
+  saltG: number; // 食塩相当量 (g)
+  fiberG?: number; // 食物繊維 (g, 任意)
+  unitNutrition?: MealUnitNutrition;
+  loggedAt: string; // ISO datetime
+  updatedAt?: string; // ISO datetime (同期競合解決用)
+  isSyncedWithHealth?: boolean;
+  note?: string;
+  source?: 'manual' | 'myfood' | 'ai_text' | 'ai_image' | 'copy';
+}
+
+// 定番セット内の構成品目
+export interface FoodSetSubItem {
+  name: string;
+  calories: number;
+  proteinG: number;
+  fatG: number;
+  carbsG: number;
+  saltG: number;
+  fiberG?: number;
+}
+
+// マイフード & 定番セットマスタ
+export interface FoodMasterItem {
+  id: string;
+  name: string;
+  isMealSet?: boolean;
+  defaultCategory?: MealCategory;
+  calories: number;
+  proteinG: number;
+  fatG: number;
+  carbsG: number;
+  saltG: number;
+  fiberG?: number;
+  usageCount: number;
+  lastUsedAt?: string;
+  updatedAt?: string;
+  items?: FoodSetSubItem[];
 }
 
 // 体組成・体重推移ログ (Appleヘルスケアから取得)
@@ -158,6 +259,8 @@ export interface AppSettings {
   appleShortcutName: string;
   cardioShortcutName?: string;
   cardioShortcuts?: CardioShortcutsConfig;
+  nutritionShortcutName?: string;
+  geminiModel?: string;
   weightUnit: 'kg' | 'lb';
   hapticsEnabled: boolean;
   autoSyncGAS: boolean;

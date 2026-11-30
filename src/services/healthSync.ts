@@ -1,5 +1,6 @@
 import { WorkoutSession, CardioLog, AppSettings } from '../types';
 import { StorageService } from './storage';
+import { convertSaltGramsToSodiumMg, round1, round2 } from './nutritionCalculator';
 
 export const HealthSyncService = {
   // 筋トレ用ショートカット呼び出しURLの生成
@@ -137,6 +138,72 @@ export const HealthSyncService = {
 
   triggerCardioShortcut(log: CardioLog, shortcutName: string = 'CardioLoggerSync'): void {
     const url = this.buildCardioShortcutUrl(log, shortcutName);
+    window.location.href = url;
+  },
+
+  // 食事・栄養データ用ショートカット呼び出しURLの生成 (食塩相当量g -> ナトリウムmg 自動換算)
+  buildNutritionShortcutUrl(
+    params: {
+      date: string;
+      calories: number;
+      proteinG: number;
+      fatG: number;
+      carbsG: number;
+      saltG: number;
+      fiberG: number;
+      loggedAt?: string;
+    },
+    shortcutName: string = 'NutritionLoggerSync'
+  ): string {
+    const calories = Math.max(0, Math.round(params.calories || 0));
+    const protein = Math.max(0, round1(params.proteinG || 0));
+    const fat = Math.max(0, round1(params.fatG || 0));
+    const carbs = Math.max(0, round1(params.carbsG || 0));
+    const fiber = Math.max(0, round1(params.fiberG || 0));
+    const rawSaltG = Math.max(0, Number(params.saltG) || 0);
+    const saltG = round2(rawSaltG);
+    const sodiumMg = convertSaltGramsToSodiumMg(rawSaltG);
+    const recordDate = params.loggedAt || `${params.date}T12:00:00+09:00`;
+
+    const payload = {
+      date: params.date,
+      recordDate,
+      calories,
+      kcal: calories,
+      protein,
+      proteinG: protein,
+      fat,
+      fatG: fat,
+      carbs,
+      carbsG: carbs,
+      carbohydrates: carbs,
+      fiber,
+      fiberG: fiber,
+      dietaryFiber: fiber,
+      sodiumMg,
+      sodium: sodiumMg,
+      saltG,
+    };
+
+    const encodedText = encodeURIComponent(JSON.stringify(payload));
+    const encodedShortcutName = encodeURIComponent(shortcutName || 'NutritionLoggerSync');
+    return `shortcuts://run-shortcut?name=${encodedShortcutName}&input=text&text=${encodedText}`;
+  },
+
+  triggerNutritionShortcut(
+    params: {
+      date: string;
+      calories: number;
+      proteinG: number;
+      fatG: number;
+      carbsG: number;
+      saltG: number;
+      fiberG: number;
+      loggedAt?: string;
+    },
+    shortcutName: string = 'NutritionLoggerSync'
+  ): void {
+    const url = this.buildNutritionShortcutUrl(params, shortcutName);
     window.location.href = url;
   }
 };

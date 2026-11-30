@@ -14,10 +14,14 @@ import {
   Calendar,
   Dumbbell,
   Edit3,
-  RotateCcw
+  RotateCcw,
+  Sparkles,
+  Eye,
+  EyeOff
 } from 'lucide-react';
-import { AppSettings, CardioType, RoutineMenu, WeekdaySchedule, Exercise, DayOfWeek, BodyPart, EquipmentType } from '../types';
+import { AppSettings, CardioType, RoutineMenu, WeekdaySchedule, Exercise, DayOfWeek, BodyPart, EquipmentType, Gender, ActivityLevel } from '../types';
 import { StorageService } from '../services/storage';
+import { ACTIVITY_LEVEL_META } from '../services/nutritionCalculator';
 
 const EQUIPMENT_LABELS: Record<EquipmentType, string> = {
   BARBELL: 'バーベル',
@@ -67,12 +71,19 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 }) => {
   const [height, setHeight] = useState<string>(settings.profile?.heightCm?.toString() || '172');
   const [weight, setWeight] = useState<string>(settings.profile?.weightKg?.toString() || '68');
+  const [gender, setGender] = useState<Gender>(settings.profile?.gender || 'male');
+  const [birthDate, setBirthDate] = useState<string>(settings.profile?.birthDate || '1994-01-01');
+  const [activityLevel, setActivityLevel] = useState<ActivityLevel>(settings.profile?.activityLevel || 'light');
   const [gasUrl, setGasUrl] = useState(settings.gasWebAppUrl);
   const [shortcutName, setShortcutName] = useState(settings.appleShortcutName);
   const [cardioShortcutName, setCardioShortcutName] = useState(settings.cardioShortcutName || 'CardioLoggerSync');
   const [runShortcut, setRunShortcut] = useState(settings.cardioShortcuts?.run || 'CardioSync_Run');
   const [cycleShortcut, setCycleShortcut] = useState(settings.cardioShortcuts?.cycle || 'CardioSync_Cycle');
   const [walkShortcut, setWalkShortcut] = useState(settings.cardioShortcuts?.walk || 'CardioSync_Walk');
+  const [nutritionShortcutName, setNutritionShortcutName] = useState(settings.nutritionShortcutName || 'NutritionLoggerSync');
+  const [geminiModel, setGeminiModel] = useState(settings.geminiModel || 'gemini-2.5-flash');
+  const [geminiApiKey, setGeminiApiKey] = useState(() => StorageService.getGeminiApiKey());
+  const [showApiKey, setShowApiKey] = useState(false);
   const [hapticsEnabled, setHapticsEnabled] = useState(settings.hapticsEnabled ?? true);
   const [isSaved, setIsSaved] = useState(false);
 
@@ -89,10 +100,30 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     if (settings.profile?.weightKg) {
       setWeight(settings.profile.weightKg.toString());
     }
-  }, [settings.profile?.heightCm, settings.profile?.weightKg]);
+    if (settings.profile?.gender) {
+      setGender(settings.profile.gender);
+    }
+    if (settings.profile?.birthDate) {
+      setBirthDate(settings.profile.birthDate);
+    }
+    if (settings.profile?.activityLevel) {
+      setActivityLevel(settings.profile.activityLevel);
+    }
+  }, [
+    settings.profile?.heightCm,
+    settings.profile?.weightKg,
+    settings.profile?.gender,
+    settings.profile?.birthDate,
+    settings.profile?.activityLevel,
+  ]);
 
-  // 身長・体重の入力時に即座にローカル保存し、フォーカスアウト時にGASへも同期する
-  const commitProfileChange = (nextHeightStr: string, nextWeightStr: string, syncToRemote: boolean) => {
+  // 身長・体重・性別・生年月日・活動レベルの入力時にローカル保存し、確定時にGASへも同期する
+  const commitProfileChange = (
+    nextHeightStr: string,
+    nextWeightStr: string,
+    syncToRemote: boolean,
+    overrides?: { gender?: Gender; birthDate?: string; activityLevel?: ActivityLevel }
+  ) => {
     const parsedH = parseFloat(nextHeightStr);
     const parsedW = parseFloat(nextWeightStr);
     const validH = !isNaN(parsedH) && parsedH >= 100 && parsedH <= 250 ? parsedH : (settings.profile?.heightCm || 172);
@@ -104,6 +135,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         heightCm: validH,
         weightKg: validW,
         weightUpdatedAt: new Date().toISOString(),
+        gender: overrides?.gender ?? gender,
+        birthDate: overrides?.birthDate ?? birthDate,
+        activityLevel: overrides?.activityLevel ?? activityLevel,
       },
     };
     StorageService.saveSettings(updated);
@@ -151,6 +185,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         heightCm: validH,
         weightKg: validW,
         weightUpdatedAt: new Date().toISOString(),
+        gender,
+        birthDate,
+        activityLevel,
       },
       gasWebAppUrl: gasUrl.trim(),
       appleShortcutName: shortcutName.trim() || 'WorkoutLoggerSync',
@@ -160,8 +197,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         cycle: cycleShortcut.trim() || 'CardioSync_Cycle',
         walk: walkShortcut.trim() || 'CardioSync_Walk',
       },
+      nutritionShortcutName: nutritionShortcutName.trim() || 'NutritionLoggerSync',
+      geminiModel: geminiModel.trim() || 'gemini-2.5-flash',
       hapticsEnabled: hapticsEnabled,
     };
+    StorageService.saveGeminiApiKey(geminiApiKey);
     onSaveSettings(updated);
     setIsSaved(true);
     setTimeout(() => setIsSaved(false), 2000);
@@ -271,6 +311,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       cardioTypes: StorageService.getCardioTypes(),
       cardioLogs: StorageService.getCardioLogs(),
       bodyMetrics: StorageService.getBodyMetrics(),
+      mealLogs: StorageService.getMealLogs(),
+      foodMasters: StorageService.getFoodMasters(),
+      nutritionGoal: StorageService.getNutritionGoal(),
       settings: StorageService.getSettings(),
       exportedAt: new Date().toISOString()
     };
@@ -502,8 +545,50 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           )}
         </div>
         <p className="text-[11px] text-slate-400 leading-relaxed">
-          有酸素運動時の正確な消費カロリー計算に使用されます。
+          有酸素運動の消費カロリー計算および食事管理の目標カロリー（基礎代謝・TDEE）算出に使用されます。
         </p>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+              性別
+            </label>
+            <div className="grid grid-cols-2 gap-1 bg-dark-900 p-1 rounded-xl border border-dark-700">
+              {(['male', 'female'] as Gender[]).map((g) => (
+                <button
+                  key={g}
+                  type="button"
+                  onClick={() => {
+                    setGender(g);
+                    commitProfileChange(height, weight, true, { gender: g });
+                  }}
+                  className={`py-1.5 rounded-lg text-xs font-bold transition-all ${
+                    gender === g ? 'bg-amber-400 text-dark-950' : 'text-slate-400'
+                  }`}
+                >
+                  {g === 'male' ? '男性' : '女性'}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="min-w-0">
+            <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+              生年月日
+            </label>
+            <input
+              type="date"
+              value={birthDate}
+              onChange={(e) => {
+                const next = e.target.value;
+                if (!next) return;
+                setBirthDate(next);
+                commitProfileChange(height, weight, true, { birthDate: next });
+              }}
+              className="w-full bg-dark-800 border border-dark-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-brand-neon font-mono"
+            />
+          </div>
+        </div>
 
         <div className="grid grid-cols-2 gap-3">
           <div>
@@ -543,6 +628,27 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               className="w-full bg-dark-800 border border-dark-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-brand-neon font-mono font-bold"
             />
           </div>
+        </div>
+
+        <div>
+          <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+            日常の身体活動レベル
+          </label>
+          <select
+            value={activityLevel}
+            onChange={(e) => {
+              const next = e.target.value as ActivityLevel;
+              setActivityLevel(next);
+              commitProfileChange(height, weight, true, { activityLevel: next });
+            }}
+            className="w-full bg-dark-800 border border-dark-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-neon font-bold"
+          >
+            {(Object.keys(ACTIVITY_LEVEL_META) as ActivityLevel[]).map((lvl) => (
+              <option key={lvl} value={lvl}>
+                {ACTIVITY_LEVEL_META[lvl].label} (×{ACTIVITY_LEVEL_META[lvl].multiplier})
+              </option>
+            ))}
+          </select>
         </div>
 
         <button
@@ -751,6 +857,73 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               </div>
             </div>
           </div>
+
+          {/* 食事・栄養データ Appleヘルスケア連携 */}
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-300 mb-1 flex items-center gap-1">
+              <Smartphone className="w-3.5 h-3.5 text-violet-400" />
+              <span>食事・栄養書き込みショートカット名</span>
+            </label>
+            <input
+              type="text"
+              value={nutritionShortcutName}
+              onChange={(e) => setNutritionShortcutName(e.target.value)}
+              placeholder="NutritionLoggerSync"
+              className="w-full bg-dark-800 border border-dark-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-violet-400 font-mono"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* 6.5 AI栄養推定 (Gemini API) 設定 */}
+      <div className="bg-dark-850 border border-dark-800 rounded-3xl p-5 shadow-lg space-y-3">
+        <div className="flex items-center gap-2">
+          <Sparkles className="w-4 h-4 text-violet-400" />
+          <h3 className="text-sm font-bold text-white">AI栄養推定 (Gemini API)</h3>
+        </div>
+        <p className="text-[11px] text-slate-400 leading-relaxed">
+          食事のテキストや写真からPFC・カロリー・塩分を自動推定します。空欄の場合はGAS側のスクリプトプロパティ（<code className="px-1 py-0.5 rounded bg-dark-900 text-violet-300 font-mono">GEMINI_API_KEY</code>）経由で動作します。
+        </p>
+
+        <div>
+          <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+            端末ローカル Gemini API キー（任意・スプレッドシート非同期）
+          </label>
+          <div className="relative flex items-center">
+            <input
+              type={showApiKey ? 'text' : 'password'}
+              value={geminiApiKey}
+              onChange={(e) => {
+                setGeminiApiKey(e.target.value);
+                StorageService.saveGeminiApiKey(e.target.value);
+              }}
+              placeholder="AIza... (GASプロパティを使う場合は空欄)"
+              className="w-full bg-dark-800 border border-dark-700 rounded-xl pl-3 pr-10 py-2 text-xs text-white focus:outline-none focus:border-violet-400 font-mono"
+            />
+            <button
+              type="button"
+              onClick={() => setShowApiKey(!showApiKey)}
+              className="absolute right-2.5 text-slate-400 hover:text-white p-1"
+              aria-label="APIキーの表示切替"
+            >
+              {showApiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+            使用モデル
+          </label>
+          <select
+            value={geminiModel}
+            onChange={(e) => setGeminiModel(e.target.value)}
+            className="w-full bg-dark-800 border border-dark-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-violet-400 font-mono"
+          >
+            <option value="gemini-2.5-flash">gemini-2.5-flash (高速・推奨)</option>
+            <option value="gemini-2.5-pro">gemini-2.5-pro (高精度)</option>
+            <option value="gemini-2.0-flash">gemini-2.0-flash</option>
+          </select>
         </div>
       </div>
 
@@ -782,7 +955,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold text-slate-300">アプリバージョン</span>
           <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-brand-neon/15 text-brand-neon font-bold">
-            v1.7 (高精度カロリー計算対応)
+            v1.8 (食事管理・AI栄養推定対応)
           </span>
         </div>
         <p className="text-[10px] text-slate-400 leading-relaxed">

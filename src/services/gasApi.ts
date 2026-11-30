@@ -1,4 +1,16 @@
-import { WorkoutSession, CardioLog, CardioType, Exercise, WeekdaySchedule, RoutineMenu, UserProfile, BodyMetricLog } from '../types';
+import {
+  WorkoutSession,
+  CardioLog,
+  CardioType,
+  Exercise,
+  WeekdaySchedule,
+  RoutineMenu,
+  UserProfile,
+  BodyMetricLog,
+  MealLogItem,
+  FoodMasterItem,
+  NutritionGoalConfig,
+} from '../types';
 
 export const GasApiService = {
   // スプレッドシートからマスタ・履歴取得 (doGet)
@@ -284,5 +296,146 @@ export const GasApiService = {
       console.error('GAS体組成ログ削除同期エラー:', err);
       return false;
     }
+  },
+
+  // 食事ログの保存・更新同期
+  async syncMealLogs(gasUrl: string, mealLogs: MealLogItem[]): Promise<boolean> {
+    if (!gasUrl || !Array.isArray(mealLogs) || mealLogs.length === 0) return false;
+
+    try {
+      const payload = {
+        action: 'SAVE_MEAL_LOGS',
+        mealLogs,
+      };
+
+      const response = await fetch(gasUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(payload),
+      });
+
+      if (!response.ok) return false;
+      const resJson = await response.json();
+      return resJson.status === 'success';
+    } catch (err) {
+      console.error('GAS食事ログ同期エラー:', err);
+      return false;
+    }
+  },
+
+  // 食事ログの削除同期
+  async deleteMealLog(gasUrl: string, itemId: string): Promise<boolean> {
+    if (!gasUrl || !itemId) return false;
+
+    try {
+      const payload = {
+        action: 'DELETE_MEAL_LOG',
+        itemId,
+      };
+
+      const response = await fetch(gasUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(payload),
+      });
+
+      if (!response.ok) return false;
+      const resJson = await response.json();
+      return resJson.status === 'success';
+    } catch (err) {
+      console.error('GAS食事ログ削除同期エラー:', err);
+      return false;
+    }
+  },
+
+  // マイフード・定番セットマスタの同期
+  async syncFoodMasters(gasUrl: string, foodMasters: FoodMasterItem[]): Promise<boolean> {
+    if (!gasUrl || !Array.isArray(foodMasters)) return false;
+
+    try {
+      const payload = {
+        action: 'SAVE_FOOD_MASTERS',
+        foodMasters,
+      };
+
+      const response = await fetch(gasUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(payload),
+      });
+
+      if (!response.ok) return false;
+      const resJson = await response.json();
+      return resJson.status === 'success';
+    } catch (err) {
+      console.error('GASマイフード同期エラー:', err);
+      return false;
+    }
+  },
+
+  // 減量・栄養目標設定の同期
+  async syncNutritionGoal(gasUrl: string, goal: NutritionGoalConfig): Promise<boolean> {
+    if (!gasUrl || !goal) return false;
+
+    try {
+      const payload = {
+        action: 'SAVE_NUTRITION_GOAL',
+        goal,
+      };
+
+      const response = await fetch(gasUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(payload),
+      });
+
+      if (!response.ok) return false;
+      const resJson = await response.json();
+      return resJson.status === 'success';
+    } catch (err) {
+      console.error('GAS栄養目標同期エラー:', err);
+      return false;
+    }
+  },
+
+  // GASプロキシ経由での Gemini AI 栄養推定
+  async estimateNutritionViaGas(
+    gasUrl: string,
+    params: {
+      text?: string;
+      imageBase64?: string;
+      imageMimeType?: string;
+      model?: string;
+      prompt: string;
+    }
+  ): Promise<any> {
+    if (!gasUrl) {
+      throw new Error('GAS Web App URLが設定されていません');
+    }
+
+    const payload = {
+      action: 'ESTIMATE_NUTRITION',
+      text: params.text || '',
+      imageBase64: params.imageBase64 || '',
+      imageMimeType: params.imageMimeType || 'image/jpeg',
+      model: params.model || 'gemini-2.5-flash',
+      prompt: params.prompt,
+    };
+
+    const response = await fetch(gasUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload),
+    });
+
+    if (!response.ok) {
+      throw new Error(`GAS通信エラー: HTTP ${response.status}`);
+    }
+
+    const resJson = await response.json();
+    if (resJson.status !== 'success') {
+      throw new Error(resJson.message || 'GAS経由のAI栄養推定に失敗しました');
+    }
+    return resJson.result;
   },
 };

@@ -38,6 +38,21 @@ function normalizeNameKey(name) {
     .trim();
 }
 
+function ensureSheetMinColumns(sheet, minCols) {
+  const maxCols = sheet.getMaxColumns();
+  if (maxCols < minCols) {
+    sheet.insertColumnsAfter(maxCols, minCols - maxCols);
+  }
+}
+
+function padRow(arr, len) {
+  const out = [];
+  for (let i = 0; i < len; i++) {
+    out.push(arr[i] !== undefined && arr[i] !== null ? arr[i] : '');
+  }
+  return out;
+}
+
 function setupSpreadsheet() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
 
@@ -122,8 +137,11 @@ function setupSpreadsheet() {
   let profSheet = ss.getSheetByName('user_profile');
   if (!profSheet) {
     profSheet = ss.insertSheet('user_profile');
-    profSheet.appendRow(['height_cm', 'weight_kg', 'updated_at']);
-    profSheet.getRange(1, 1, 1, 3).setBackground('#1e293b').setFontColor('#ffffff').setFontWeight('bold');
+    profSheet.appendRow(['height_cm', 'weight_kg', 'updated_at', 'gender', 'birth_date', 'activity_level']);
+    profSheet.getRange(1, 1, 1, 6).setBackground('#1e293b').setFontColor('#ffffff').setFontWeight('bold');
+  } else if (profSheet.getLastColumn() < 6) {
+    ensureSheetMinColumns(profSheet, 6);
+    profSheet.getRange(1, 4, 1, 3).setValues([['gender', 'birth_date', 'activity_level']]);
   }
 
   // 9. body_metrics (体組成推移: 体重・筋肉量・体脂肪率)
@@ -132,6 +150,41 @@ function setupSpreadsheet() {
     bmSheet = ss.insertSheet('body_metrics');
     bmSheet.appendRow(['date', 'weight_kg', 'muscle_mass_kg', 'body_fat_pct', 'measured_at', 'note']);
     bmSheet.getRange(1, 1, 1, 6).setBackground('#1e293b').setFontColor('#ffffff').setFontWeight('bold');
+  }
+
+  // 10. meal_logs (食事ログ)
+  let mealSheet = ss.getSheetByName('meal_logs');
+  if (!mealSheet) {
+    mealSheet = ss.insertSheet('meal_logs');
+    mealSheet.appendRow([
+      'item_id', 'date', 'category', 'name', 'servings',
+      'calories', 'protein_g', 'fat_g', 'carbs_g', 'salt_g', 'fiber_g',
+      'logged_at', 'is_synced_health', 'note', 'source', 'updated_at'
+    ]);
+    mealSheet.getRange(1, 1, 1, 16).setBackground('#1e293b').setFontColor('#ffffff').setFontWeight('bold');
+  } else if (mealSheet.getLastColumn() < 16) {
+    ensureSheetMinColumns(mealSheet, 16);
+    mealSheet.getRange(1, 16).setValue('updated_at');
+  }
+
+  // 11. food_masters (マイフード・定番セット)
+  let fmSheet = ss.getSheetByName('food_masters');
+  if (!fmSheet) {
+    fmSheet = ss.insertSheet('food_masters');
+    fmSheet.appendRow([
+      'food_id', 'name', 'is_meal_set', 'default_category',
+      'calories', 'protein_g', 'fat_g', 'carbs_g', 'salt_g', 'fiber_g',
+      'usage_count', 'last_used_at', 'items_json'
+    ]);
+    fmSheet.getRange(1, 1, 1, 13).setBackground('#1e293b').setFontColor('#ffffff').setFontWeight('bold');
+  }
+
+  // 12. nutrition_goals (減量・栄養目標設定)
+  let ngSheet = ss.getSheetByName('nutrition_goals');
+  if (!ngSheet) {
+    ngSheet = ss.insertSheet('nutrition_goals');
+    ngSheet.appendRow(['goal_json', 'updated_at']);
+    ngSheet.getRange(1, 1, 1, 2).setBackground('#1e293b').setFontColor('#ffffff').setFontWeight('bold');
   }
 
   Logger.log('スプレッドシートの初期セットアップが完了しました。');
@@ -670,19 +723,26 @@ function doGet(e) {
       return new Date(b.endedAt).getTime() - new Date(a.endedAt).getTime();
     });
 
-    // 6. user_profile (身体データ: 身長・体重)
+    // 6. user_profile (身体データ: 身長・体重・性別・生年月日・活動レベル)
     const profSheet = ss.getSheetByName('user_profile');
     let profile = null;
     if (profSheet && profSheet.getLastRow() >= 2) {
-      const pRow = profSheet.getRange(2, 1, 1, 3).getValues()[0];
+      const colCount = Math.min(6, Math.max(3, profSheet.getLastColumn()));
+      const pRow = profSheet.getRange(2, 1, 1, colCount).getValues()[0];
       const h = Number(pRow[0]);
       const w = Number(pRow[1]);
       const u = pRow[2] ? toIsoDateSafe(pRow[2]) : undefined;
+      const g = pRow[3] ? String(pRow[3]).trim() : undefined;
+      const bd = pRow[4] ? normalizeDateKeyGAS(pRow[4]) : undefined;
+      const act = pRow[5] ? String(pRow[5]).trim() : undefined;
       if (h > 0 && w > 0) {
         profile = {
           heightCm: h,
           weightKg: w,
-          weightUpdatedAt: u
+          weightUpdatedAt: u,
+          gender: (g === 'male' || g === 'female') ? g : undefined,
+          birthDate: bd || undefined,
+          activityLevel: act || undefined
         };
       }
     }
@@ -714,6 +774,91 @@ function doGet(e) {
       .map(function(k) { return bodyMetricsMap[k]; })
       .sort(function(a, b) { return b.date.localeCompare(a.date); });
 
+    // 8. meal_logs (食事ログ)
+    const mealSheet = ss.getSheetByName('meal_logs');
+    const mealData = mealSheet ? mealSheet.getDataRange().getValues() : [];
+    const mealLogs = [];
+    const seenMealIds = {};
+    for (let i = 1; i < mealData.length; i++) {
+      const r = mealData[i];
+      const mId = String(r[0] || '').trim();
+      const dKey = normalizeDateKeyGAS(r[1]);
+      if (!mId || !dKey || seenMealIds[mId]) continue;
+      seenMealIds[mId] = true;
+      const fiberRaw = r[10];
+      const hasFiber = fiberRaw !== undefined && fiberRaw !== null && String(fiberRaw).trim() !== '' && !isNaN(Number(fiberRaw));
+      const loggedAtIso = r[11] ? toIsoDateSafe(r[11]) : (dKey + 'T12:00:00.000+09:00');
+      mealLogs.push({
+        id: mId,
+        date: dKey,
+        category: String(r[2] || 'snack'),
+        name: String(r[3] || '食事'),
+        servings: Number(r[4]) > 0 ? Number(r[4]) : 1,
+        calories: Number(r[5]) || 0,
+        proteinG: Number(r[6]) || 0,
+        fatG: Number(r[7]) || 0,
+        carbsG: Number(r[8]) || 0,
+        saltG: Number(r[9]) || 0,
+        fiberG: hasFiber ? Number(fiberRaw) : undefined,
+        loggedAt: loggedAtIso,
+        updatedAt: r[15] ? toIsoDateSafe(r[15]) : loggedAtIso,
+        isSyncedWithHealth: String(r[12]).toUpperCase() === 'TRUE',
+        note: r[13] ? String(r[13]) : undefined,
+        source: r[14] ? String(r[14]) : undefined
+      });
+    }
+    mealLogs.sort(function(a, b) {
+      return new Date(b.loggedAt).getTime() - new Date(a.loggedAt).getTime();
+    });
+
+    // 9. food_masters (マイフード・定番セット)
+    const fmSheet = ss.getSheetByName('food_masters');
+    const fmData = fmSheet ? fmSheet.getDataRange().getValues() : [];
+    const foodMasters = [];
+    const seenFoodIds = {};
+    for (let i = 1; i < fmData.length; i++) {
+      const r = fmData[i];
+      const fId = String(r[0] || '').trim();
+      const fName = String(r[1] || '').trim();
+      if (!fId || !fName || seenFoodIds[fId]) continue;
+      seenFoodIds[fId] = true;
+      let subItems = undefined;
+      if (r[12]) {
+        try {
+          subItems = JSON.parse(String(r[12]));
+        } catch (_) {}
+      }
+      const fmFiberRaw = r[9];
+      const hasFmFiber = fmFiberRaw !== undefined && fmFiberRaw !== null && String(fmFiberRaw).trim() !== '' && !isNaN(Number(fmFiberRaw));
+      foodMasters.push({
+        id: fId,
+        name: fName,
+        isMealSet: String(r[2]).toUpperCase() === 'TRUE',
+        defaultCategory: r[3] ? String(r[3]) : undefined,
+        calories: Number(r[4]) || 0,
+        proteinG: Number(r[5]) || 0,
+        fatG: Number(r[6]) || 0,
+        carbsG: Number(r[7]) || 0,
+        saltG: Number(r[8]) || 0,
+        fiberG: hasFmFiber ? Number(fmFiberRaw) : undefined,
+        usageCount: Number(r[10]) || 0,
+        lastUsedAt: r[11] ? toIsoDateSafe(r[11]) : undefined,
+        items: subItems
+      });
+    }
+
+    // 10. nutrition_goals (減量・栄養目標設定)
+    const ngSheet = ss.getSheetByName('nutrition_goals');
+    let nutritionGoal = null;
+    if (ngSheet && ngSheet.getLastRow() >= 2) {
+      const ngRow = ngSheet.getRange(2, 1, 1, 2).getValues()[0];
+      if (ngRow[0]) {
+        try {
+          nutritionGoal = JSON.parse(String(ngRow[0]));
+        } catch (_) {}
+      }
+    }
+
     const result = {
       status: 'success',
       exercises: exercises,
@@ -723,7 +868,10 @@ function doGet(e) {
       cardioTypes: cardioTypes,
       cardioLogs: cardioLogs,
       profile: profile,
-      bodyMetrics: bodyMetrics
+      bodyMetrics: bodyMetrics,
+      mealLogs: mealLogs,
+      foodMasters: foodMasters,
+      nutritionGoal: nutritionGoal
     };
 
     return ContentService.createTextOutput(JSON.stringify(result))
@@ -883,20 +1031,33 @@ function doPost(e) {
         .setMimeType(ContentService.MimeType.JSON);
     }
 
-    // 身体データ（身長・体重）の保存
+    // 身体データ（身長・体重・性別・生年月日・活動レベル）の保存
     if (data.action === 'SAVE_PROFILE' && data.profile) {
       const p = data.profile;
       let profSheet = ss.getSheetByName('user_profile');
       if (!profSheet) {
         profSheet = ss.insertSheet('user_profile');
-        profSheet.appendRow(['height_cm', 'weight_kg', 'updated_at']);
-        profSheet.getRange(1, 1, 1, 3).setBackground('#1e293b').setFontColor('#ffffff').setFontWeight('bold');
+        profSheet.appendRow(['height_cm', 'weight_kg', 'updated_at', 'gender', 'birth_date', 'activity_level']);
+        profSheet.getRange(1, 1, 1, 6).setBackground('#1e293b').setFontColor('#ffffff').setFontWeight('bold');
+      } else {
+        ensureSheetMinColumns(profSheet, 6);
+        if (profSheet.getLastColumn() < 6) {
+          profSheet.getRange(1, 4, 1, 3).setValues([['gender', 'birth_date', 'activity_level']]);
+        }
       }
       const updatedAt = p.weightUpdatedAt || new Date().toISOString();
+      const rowValues = [
+        Number(p.heightCm) || 172,
+        Number(p.weightKg) || 68,
+        updatedAt,
+        p.gender || '',
+        p.birthDate || '',
+        p.activityLevel || ''
+      ];
       if (profSheet.getLastRow() >= 2) {
-        profSheet.getRange(2, 1, 1, 3).setValues([[Number(p.heightCm) || 172, Number(p.weightKg) || 68, updatedAt]]);
+        profSheet.getRange(2, 1, 1, 6).setValues([rowValues]);
       } else {
-        profSheet.appendRow([Number(p.heightCm) || 172, Number(p.weightKg) || 68, updatedAt]);
+        profSheet.appendRow(rowValues);
       }
 
       return ContentService.createTextOutput(JSON.stringify({ status: 'success' }))
@@ -1017,6 +1178,230 @@ function doPost(e) {
       }
       return ContentService.createTextOutput(JSON.stringify({ status: 'success' }))
         .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    // 食事ログの保存・更新（item_id でアップサート）
+    if (data.action === 'SAVE_MEAL_LOGS') {
+      const incoming = Array.isArray(data.mealLogs) ? data.mealLogs : (data.mealLog ? [data.mealLog] : []);
+      let mealSheet = ss.getSheetByName('meal_logs');
+      if (!mealSheet) {
+        mealSheet = ss.insertSheet('meal_logs');
+        mealSheet.appendRow([
+          'item_id', 'date', 'category', 'name', 'servings',
+          'calories', 'protein_g', 'fat_g', 'carbs_g', 'salt_g', 'fiber_g',
+          'logged_at', 'is_synced_health', 'note', 'source', 'updated_at'
+        ]);
+        mealSheet.getRange(1, 1, 1, 16).setBackground('#1e293b').setFontColor('#ffffff').setFontWeight('bold');
+      } else {
+        ensureSheetMinColumns(mealSheet, 16);
+      }
+
+      const existingData = mealSheet.getDataRange().getValues();
+      const mapById = {};
+      for (let i = 1; i < existingData.length; i++) {
+        const r = existingData[i];
+        const mId = String(r[0] || '').trim();
+        if (!mId) continue;
+        const padded = padRow(r, 16);
+        padded[0] = mId;
+        padded[1] = normalizeDateKeyGAS(r[1]) || String(r[1] || '');
+        mapById[mId] = padded;
+      }
+
+      incoming.forEach(function(item) {
+        if (!item || !item.id) return;
+        const dKey = normalizeDateKeyGAS(item.date || item.loggedAt);
+        if (!dKey) return;
+        const loggedIso = item.loggedAt || new Date().toISOString();
+        mapById[item.id] = [
+          item.id,
+          dKey,
+          item.category || 'snack',
+          item.name || '食事',
+          Number(item.servings) > 0 ? Number(item.servings) : 1,
+          Number(item.calories) || 0,
+          Number(item.proteinG) || 0,
+          Number(item.fatG) || 0,
+          Number(item.carbsG) || 0,
+          Number(item.saltG) || 0,
+          item.fiberG !== undefined && item.fiberG !== null ? Number(item.fiberG) : '',
+          loggedIso,
+          item.isSyncedWithHealth ? 'TRUE' : 'FALSE',
+          item.note || '',
+          item.source || '',
+          item.updatedAt || loggedIso
+        ];
+      });
+
+      const outRows = Object.keys(mapById)
+        .map(function(k) { return mapById[k]; })
+        .sort(function(a, b) {
+          return new Date(b[11]).getTime() - new Date(a[11]).getTime();
+        });
+
+      const lastRow = mealSheet.getLastRow();
+      if (lastRow > 1) {
+        mealSheet.getRange(2, 1, lastRow - 1, 16).clearContent();
+      }
+      if (outRows.length > 0) {
+        mealSheet.getRange(2, 1, outRows.length, 16).setValues(outRows);
+      }
+
+      return ContentService.createTextOutput(JSON.stringify({ status: 'success', count: outRows.length }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    // 食事ログの削除
+    if (data.action === 'DELETE_MEAL_LOG' && data.itemId) {
+      const targetId = String(data.itemId).trim();
+      const mealSheet = ss.getSheetByName('meal_logs');
+      if (mealSheet && targetId) {
+        ensureSheetMinColumns(mealSheet, 16);
+        const existingData = mealSheet.getDataRange().getValues();
+        const remaining = [];
+        for (let i = 1; i < existingData.length; i++) {
+          const r = existingData[i];
+          const mId = String(r[0] || '').trim();
+          if (mId && mId !== targetId) {
+            remaining.push(padRow(r, 16));
+          }
+        }
+        const lastRow = mealSheet.getLastRow();
+        if (lastRow > 1) {
+          mealSheet.getRange(2, 1, lastRow - 1, 16).clearContent();
+        }
+        if (remaining.length > 0) {
+          mealSheet.getRange(2, 1, remaining.length, 16).setValues(remaining);
+        }
+      }
+      return ContentService.createTextOutput(JSON.stringify({ status: 'success' }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    // マイフード・定番セットの保存
+    if (data.action === 'SAVE_FOOD_MASTERS' && Array.isArray(data.foodMasters)) {
+      let fmSheet = ss.getSheetByName('food_masters');
+      if (!fmSheet) {
+        fmSheet = ss.insertSheet('food_masters');
+        fmSheet.appendRow([
+          'food_id', 'name', 'is_meal_set', 'default_category',
+          'calories', 'protein_g', 'fat_g', 'carbs_g', 'salt_g', 'fiber_g',
+          'usage_count', 'last_used_at', 'items_json'
+        ]);
+        fmSheet.getRange(1, 1, 1, 13).setBackground('#1e293b').setFontColor('#ffffff').setFontWeight('bold');
+      }
+      const lastRow = fmSheet.getLastRow();
+      if (lastRow > 1) {
+        fmSheet.getRange(2, 1, lastRow - 1, 13).clearContent();
+      }
+      const rows = data.foodMasters.map(function(fm) {
+        return [
+          fm.id,
+          fm.name,
+          fm.isMealSet ? 'TRUE' : 'FALSE',
+          fm.defaultCategory || '',
+          Number(fm.calories) || 0,
+          Number(fm.proteinG) || 0,
+          Number(fm.fatG) || 0,
+          Number(fm.carbsG) || 0,
+          Number(fm.saltG) || 0,
+          fm.fiberG !== undefined && fm.fiberG !== null ? Number(fm.fiberG) : '',
+          Number(fm.usageCount) || 0,
+          fm.lastUsedAt || '',
+          fm.items ? JSON.stringify(fm.items) : ''
+        ];
+      });
+      if (rows.length > 0) {
+        fmSheet.getRange(2, 1, rows.length, 13).setValues(rows);
+      }
+
+      return ContentService.createTextOutput(JSON.stringify({ status: 'success' }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    // 減量・栄養目標設定の保存
+    if (data.action === 'SAVE_NUTRITION_GOAL' && data.goal) {
+      let ngSheet = ss.getSheetByName('nutrition_goals');
+      if (!ngSheet) {
+        ngSheet = ss.insertSheet('nutrition_goals');
+        ngSheet.appendRow(['goal_json', 'updated_at']);
+        ngSheet.getRange(1, 1, 1, 2).setBackground('#1e293b').setFontColor('#ffffff').setFontWeight('bold');
+      }
+      const updatedAt = data.goal.updatedAt || new Date().toISOString();
+      const rowValues = [JSON.stringify(data.goal), updatedAt];
+      if (ngSheet.getLastRow() >= 2) {
+        ngSheet.getRange(2, 1, 1, 2).setValues([rowValues]);
+      } else {
+        ngSheet.appendRow(rowValues);
+      }
+
+      return ContentService.createTextOutput(JSON.stringify({ status: 'success' }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    // Gemini API プロキシによる食事栄養推定 (スクリプトプロパティ GEMINI_API_KEY を使用)
+    if (data.action === 'ESTIMATE_NUTRITION') {
+      const apiKey = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY');
+      if (!apiKey) {
+        return ContentService.createTextOutput(JSON.stringify({
+          status: 'error',
+          message: 'GASのスクリプトプロパティに GEMINI_API_KEY が設定されていません。設定画面にローカルAPIキーを入力するか、GASへ登録してください。'
+        })).setMimeType(ContentService.MimeType.JSON);
+      }
+
+      const model = String(data.model || 'gemini-2.5-flash').trim();
+      const parts = [{ text: String(data.prompt || '') }];
+      if (data.text) {
+        parts.push({ text: '食事のメモ・補足:\n' + String(data.text) });
+      }
+      if (data.imageBase64) {
+        parts.push({
+          inline_data: {
+            mime_type: String(data.imageMimeType || 'image/jpeg'),
+            data: String(data.imageBase64)
+          }
+        });
+      }
+
+      const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(apiKey);
+      const res = UrlFetchApp.fetch(endpoint, {
+        method: 'post',
+        contentType: 'application/json',
+        muteHttpExceptions: true,
+        payload: JSON.stringify({
+          contents: [{ parts: parts }],
+          generationConfig: {
+            temperature: 0.2,
+            responseMimeType: 'application/json'
+          }
+        })
+      });
+
+      const code = res.getResponseCode();
+      const bodyText = res.getContentText();
+      if (code < 200 || code >= 300) {
+        return ContentService.createTextOutput(JSON.stringify({
+          status: 'error',
+          message: 'Gemini APIエラー (HTTP ' + code + '): ' + bodyText.slice(0, 200)
+        })).setMimeType(ContentService.MimeType.JSON);
+      }
+
+      const parsed = JSON.parse(bodyText);
+      const candidateText = parsed && parsed.candidates && parsed.candidates[0] && parsed.candidates[0].content && parsed.candidates[0].content.parts && parsed.candidates[0].content.parts[0]
+        ? parsed.candidates[0].content.parts[0].text
+        : '';
+
+      if (!candidateText) {
+        return ContentService.createTextOutput(JSON.stringify({
+          status: 'error',
+          message: 'Gemini APIから有効な推定結果が返されませんでした'
+        })).setMimeType(ContentService.MimeType.JSON);
+      }
+
+      return ContentService.createTextOutput(JSON.stringify({
+        status: 'success',
+        result: candidateText
+      })).setMimeType(ContentService.MimeType.JSON);
     }
 
     // 既存セッションIDの表記ゆれ一括マイグレーション

@@ -1,4 +1,4 @@
-import { BodyPart, Exercise, RoutineMenu, WeekdaySchedule, AppSettings, WorkoutSession, CardioType, CardioLog } from '../types';
+import { BodyPart, Exercise, RoutineMenu, WeekdaySchedule, AppSettings, WorkoutSession, CardioType, CardioLog, NutritionGoalConfig, FoodMasterItem } from '../types';
 
 export const INITIAL_BODY_PARTS: BodyPart[] = [
   { id: 'chest', name: '胸', sortOrder: 1, lastTrainedAt: '2026-10-12T16:40:00.000+09:00' },
@@ -106,6 +106,9 @@ export const INITIAL_SETTINGS: AppSettings = {
   profile: {
     heightCm: 172,
     weightKg: 68,
+    gender: 'male',
+    birthDate: '1994-01-01',
+    activityLevel: 'light',
   },
   gasWebAppUrl: 'https://script.google.com/macros/s/AKfycbzp5ZJCHTRw3XvdSulCb7RgbXO3bdMm3jMbSMfO3n4BjlYNOBRU1mlyds2eRbD_Z4_5/exec',
   appleShortcutName: 'WorkoutLoggerSync',
@@ -115,10 +118,78 @@ export const INITIAL_SETTINGS: AppSettings = {
     cycle: 'CardioSync_Cycle',
     walk: 'CardioSync_Walk',
   },
+  nutritionShortcutName: 'NutritionLoggerSync',
+  geminiModel: 'gemini-2.5-flash',
   weightUnit: 'kg',
   hapticsEnabled: true,
   autoSyncGAS: true,
 };
+
+export const INITIAL_NUTRITION_GOAL: NutritionGoalConfig = {
+  bmrFormula: 'mifflin',
+  weightReference: 'moving_avg_7d',
+  goalMode: 'pace',
+  weeklyWeightChangeKg: -0.5,
+  pfcMode: 'weight_based',
+  proteinPerKg: 2.0,
+  fatRatioPct: 25,
+  proteinRatioPct: 30,
+  carbRatioPct: 45,
+  saltLimitG: 7.5,
+  fiberTargetG: 21,
+  addExerciseCalories: false,
+};
+
+export const INITIAL_FOOD_MASTERS: FoodMasterItem[] = [
+  {
+    id: 'food-preset-whey',
+    name: 'ホエイプロテイン (1杯 30g)',
+    defaultCategory: 'snack',
+    calories: 118,
+    proteinG: 22.5,
+    fatG: 1.5,
+    carbsG: 3.5,
+    saltG: 0.2,
+    fiberG: 0,
+    usageCount: 0,
+  },
+  {
+    id: 'food-preset-chicken-100',
+    name: '鶏むね肉 皮なし (100g)',
+    defaultCategory: 'lunch',
+    calories: 113,
+    proteinG: 23.3,
+    fatG: 1.9,
+    carbsG: 0,
+    saltG: 0.1,
+    fiberG: 0,
+    usageCount: 0,
+  },
+  {
+    id: 'food-preset-rice-150',
+    name: '白米 (150g / 茶碗1杯)',
+    defaultCategory: 'lunch',
+    calories: 234,
+    proteinG: 3.8,
+    fatG: 0.5,
+    carbsG: 55.7,
+    saltG: 0,
+    fiberG: 0.5,
+    usageCount: 0,
+  },
+  {
+    id: 'food-preset-egg',
+    name: '全卵 (Mサイズ 1個)',
+    defaultCategory: 'breakfast',
+    calories: 76,
+    proteinG: 6.2,
+    fatG: 5.2,
+    carbsG: 0.2,
+    saltG: 0.2,
+    fiberG: 0,
+    usageCount: 0,
+  },
+];
 
 // スクショから読み取った過去の筋トレ履歴データ（全12セッション）
 export const INITIAL_PAST_SESSIONS: WorkoutSession[] = [

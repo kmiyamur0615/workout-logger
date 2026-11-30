@@ -14,15 +14,18 @@ import {
   X,
   Plus,
   Check,
-  Trophy
+  Trophy,
+  Utensils
 } from 'lucide-react';
-import { WorkoutSession, CardioLog, CardioType, UserProfile, WorkoutSet, ExerciseMaxRecord } from '../types';
+import { WorkoutSession, CardioLog, CardioType, UserProfile, WorkoutSet, ExerciseMaxRecord, MealLogItem } from '../types';
 import { calculateCardioCaloriesDetails } from '../services/calorieCalculator';
 import { calculate1RM } from '../services/storage';
+import { summarizeMealItems } from '../services/nutritionCalculator';
 
 interface HistoryPageProps {
   sessions: WorkoutSession[];
   cardioLogs: CardioLog[];
+  mealLogs?: MealLogItem[];
   cardioTypes?: CardioType[];
   userProfile?: UserProfile;
   onDeleteSession: (sessionId: string) => void;
@@ -60,6 +63,7 @@ const formatListDate = (dateKey: string) => {
 export const HistoryPage: React.FC<HistoryPageProps> = ({
   sessions,
   cardioLogs,
+  mealLogs = [],
   cardioTypes = [],
   userProfile = { heightCm: 172, weightKg: 68 },
   onDeleteSession,
@@ -168,22 +172,29 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
 
   // 日付ごとの記録マップを作成 (O(1)でルックアップ可能に)
   const historyMap = useMemo(() => {
-    const map = new Map<string, { strength: WorkoutSession[]; cardio: CardioLog[] }>();
+    const map = new Map<string, { strength: WorkoutSession[]; cardio: CardioLog[]; meals: MealLogItem[] }>();
 
     sessions.forEach(s => {
       const key = toDateKey(s.startedAt);
-      if (!map.has(key)) map.set(key, { strength: [], cardio: [] });
+      if (!map.has(key)) map.set(key, { strength: [], cardio: [], meals: [] });
       map.get(key)!.strength.push(s);
     });
 
     cardioLogs.forEach(c => {
       const key = toDateKey(c.endedAt);
-      if (!map.has(key)) map.set(key, { strength: [], cardio: [] });
+      if (!map.has(key)) map.set(key, { strength: [], cardio: [], meals: [] });
       map.get(key)!.cardio.push(c);
     });
 
+    mealLogs.forEach(m => {
+      const key = m.date || toDateKey(m.loggedAt);
+      if (!key) return;
+      if (!map.has(key)) map.set(key, { strength: [], cardio: [], meals: [] });
+      map.get(key)!.meals.push(m);
+    });
+
     return map;
-  }, [sessions, cardioLogs]);
+  }, [sessions, cardioLogs, mealLogs]);
 
   // 当月のカレンダーグリッド生成
   const calendarDays = useMemo(() => {
@@ -212,16 +223,18 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
   const currentMonthStats = useMemo(() => {
     let strengthDays = 0;
     let cardioDays = 0;
+    let mealDays = 0;
     const prefix = `${year}-${String(month + 1).padStart(2, '0')}`;
 
     historyMap.forEach((entry, key) => {
       if (key.startsWith(prefix)) {
         if (entry.strength.length > 0) strengthDays++;
         if (entry.cardio.length > 0) cardioDays++;
+        if (entry.meals.length > 0) mealDays++;
       }
     });
 
-    return { strengthDays, cardioDays };
+    return { strengthDays, cardioDays, mealDays };
   }, [historyMap, year, month]);
 
   // 種目別の過去Max値 (最大1RM・最大重量) 集計
@@ -302,7 +315,11 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
   };
 
   // 選択日のデータ
-  const selectedDayData = historyMap.get(selectedDateStr) || { strength: [], cardio: [] };
+  const selectedDayData = historyMap.get(selectedDateStr) || { strength: [], cardio: [], meals: [] };
+  const selectedDayMealSummary = useMemo(
+    () => summarizeMealItems(selectedDayData.meals),
+    [selectedDayData.meals]
+  );
   const todayStr = toDateKey(new Date());
 
   return (
@@ -383,7 +400,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
             </div>
 
             {/* 当月サマリーバッジ */}
-            <div className="flex items-center gap-2 mb-3 px-1 text-[11px]">
+            <div className="flex flex-wrap items-center gap-2 mb-3 px-1 text-[11px]">
               <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-brand-dim text-brand-neon font-bold">
                 <span className="w-2 h-2 rounded-full bg-brand-neon" />
                 筋トレ: {currentMonthStats.strengthDays}日
@@ -391,6 +408,10 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
               <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/10 text-amber-400 font-bold">
                 <span className="w-2 h-2 rounded-full bg-amber-400" />
                 有酸素: {currentMonthStats.cardioDays}日
+              </span>
+              <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-violet-500/10 text-violet-300 font-bold">
+                <span className="w-2 h-2 rounded-full bg-violet-400" />
+                食事: {currentMonthStats.mealDays}日
               </span>
             </div>
 
@@ -415,6 +436,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                 const dayEntry = historyMap.get(item.dateStr);
                 const hasStrength = dayEntry && dayEntry.strength.length > 0;
                 const hasCardio = dayEntry && dayEntry.cardio.length > 0;
+                const hasMeals = dayEntry && dayEntry.meals.length > 0;
                 const isSelected = selectedDateStr === item.dateStr;
                 const isToday = todayStr === item.dateStr;
 
@@ -435,13 +457,16 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                       {item.dayNumber}
                     </span>
 
-                    {/* 筋トレ ＆ 有酸素のカラーインジケータードット */}
+                    {/* 筋トレ・有酸素・食事のカラーインジケータードット */}
                     <div className="flex items-center gap-1 mt-0.5 h-1.5">
                       {hasStrength && (
                         <span className="w-1.5 h-1.5 rounded-full bg-brand-neon shadow-sm shadow-brand-neon" title="筋トレ" />
                       )}
                       {hasCardio && (
                         <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shadow-sm shadow-amber-400" title="有酸素" />
+                      )}
+                      {hasMeals && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-violet-400 shadow-sm shadow-violet-400" title="食事" />
                       )}
                     </div>
                   </button>
@@ -458,12 +483,35 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
               </h3>
             </div>
 
-            {selectedDayData.strength.length === 0 && selectedDayData.cardio.length === 0 ? (
+            {selectedDayData.strength.length === 0 && selectedDayData.cardio.length === 0 && selectedDayData.meals.length === 0 ? (
               <div className="text-center py-8 bg-dark-850/60 border border-dark-800 rounded-2xl">
-                <p className="text-xs text-slate-400">この日のトレーニング記録はありません</p>
+                <p className="text-xs text-slate-400">この日のトレーニング・食事記録はありません</p>
               </div>
             ) : (
               <div className="space-y-3">
+                {/* 選択日の食事サマリー */}
+                {selectedDayData.meals.length > 0 && (
+                  <div className="bg-dark-850 border border-dark-800 rounded-2xl p-3.5 shadow-md space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-violet-500/15 text-violet-300 text-[10px] font-bold">
+                        <Utensils className="w-3 h-3" />
+                        <span>食事 ({selectedDayMealSummary.itemCount}品目)</span>
+                      </span>
+                      <span className="text-sm font-mono font-black text-violet-300">
+                        {selectedDayMealSummary.calories} <span className="text-[10px] font-normal">kcal</span>
+                      </span>
+                    </div>
+                    <div className="text-[11px] font-mono text-slate-300 flex flex-wrap gap-x-3">
+                      <span className="text-emerald-300">P {selectedDayMealSummary.proteinG}g</span>
+                      <span className="text-amber-300">F {selectedDayMealSummary.fatG}g</span>
+                      <span className="text-cyan-300">C {selectedDayMealSummary.carbsG}g</span>
+                      <span className="text-rose-300">塩 {selectedDayMealSummary.saltG}g</span>
+                      {selectedDayMealSummary.fiberG > 0 && (
+                        <span className="text-teal-300">繊 {selectedDayMealSummary.fiberG}g</span>
+                      )}
+                    </div>
+                  </div>
+                )}
                 {/* 選択日の筋トレセッション */}
                 {selectedDayData.strength.map((session) => {
                   const totalSets = session.exercises.reduce((acc, ex) => acc + ex.sets.length, 0);
@@ -624,7 +672,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
       {/* 全リスト表示モード */}
       {viewMode === 'list' && (
         <div className="space-y-3">
-          {sessions.length === 0 && cardioLogs.length === 0 ? (
+          {sessions.length === 0 && cardioLogs.length === 0 && mealLogs.length === 0 ? (
             <div className="text-center py-16 bg-dark-850 border border-dark-800 rounded-3xl">
               <CalendarIcon className="w-12 h-12 text-slate-600 mx-auto mb-2" />
               <p className="text-sm font-bold text-slate-300">記録がありません</p>
@@ -634,7 +682,9 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
               {/* 日付順にソートして並べる */}
               {Array.from(historyMap.entries())
                 .sort((a, b) => b[0].localeCompare(a[0]))
-                .map(([dateKey, entry]) => (
+                .map(([dateKey, entry]) => {
+                  const listMealSum = entry.meals.length > 0 ? summarizeMealItems(entry.meals) : null;
+                  return (
                   <div key={dateKey} className="bg-dark-850 border border-dark-800 rounded-2xl p-3.5 space-y-2">
                     <div className="text-xs font-bold text-slate-300 pb-1.5 border-b border-dark-750 flex items-center justify-between">
                       <span>{formatListDate(dateKey)}</span>
@@ -645,8 +695,23 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                         {entry.cardio.length > 0 && (
                           <span className="w-2 h-2 rounded-full bg-amber-400" />
                         )}
+                        {entry.meals.length > 0 && (
+                          <span className="w-2 h-2 rounded-full bg-violet-400" />
+                        )}
                       </div>
                     </div>
+
+                    {listMealSum && (
+                      <div className="flex items-center justify-between text-xs py-1 border-b border-dark-800/40">
+                        <span className="text-violet-300 font-semibold flex items-center gap-1">
+                          <Utensils className="w-3.5 h-3.5" />
+                          <span>食事 ({listMealSum.itemCount}品)</span>
+                        </span>
+                        <span className="text-slate-300 font-mono text-[11px]">
+                          {listMealSum.calories}kcal · P{listMealSum.proteinG} F{listMealSum.fatG} C{listMealSum.carbsG}
+                        </span>
+                      </div>
+                    )}
 
                     {/* 筋トレ一覧 */}
                     {entry.strength.map(s => (
@@ -710,7 +775,8 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                       </div>
                     ))}
                   </div>
-                ))}
+                  );
+                })}
             </div>
           )}
         </div>

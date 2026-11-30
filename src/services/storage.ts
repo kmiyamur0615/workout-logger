@@ -10,7 +10,10 @@ import {
   CardioType,
   CardioLog,
   UserProfile,
-  BodyMetricLog
+  BodyMetricLog,
+  MealLogItem,
+  FoodMasterItem,
+  NutritionGoalConfig
 } from '../types';
 import { 
   INITIAL_BODY_PARTS, 
@@ -20,7 +23,9 @@ import {
   INITIAL_SETTINGS, 
   INITIAL_PAST_SESSIONS,
   INITIAL_CARDIO_TYPES,
-  INITIAL_CARDIO_LOGS
+  INITIAL_CARDIO_LOGS,
+  INITIAL_NUTRITION_GOAL,
+  INITIAL_FOOD_MASTERS
 } from '../mock/initialData';
 
 const KEYS = {
@@ -35,6 +40,12 @@ const KEYS = {
   CARDIO_LOGS: 'wl_cardio_logs',
   USER_PROFILE: 'wl_user_profile',
   BODY_METRICS: 'wl_body_metrics',
+  MEAL_LOGS: 'wl_meal_logs',
+  DELETED_MEAL_IDS: 'wl_deleted_meal_ids',
+  FOOD_MASTERS: 'wl_food_masters',
+  DELETED_FOOD_IDS: 'wl_deleted_food_ids',
+  NUTRITION_GOAL: 'wl_nutrition_goal',
+  GEMINI_API_KEY: 'wl_gemini_api_key',
   DATA_VERSION: 'wl_data_version',
 };
 
@@ -247,6 +258,26 @@ export const StorageService = {
     // cardioShortcutsフィールドが存在しない場合のマイグレーション
     if (!s.cardioShortcuts) {
       s.cardioShortcuts = { ...INITIAL_SETTINGS.cardioShortcuts! };
+      changed = true;
+    }
+    if (!s.profile.gender) {
+      s.profile.gender = INITIAL_SETTINGS.profile.gender;
+      changed = true;
+    }
+    if (!s.profile.birthDate && !s.profile.age) {
+      s.profile.birthDate = INITIAL_SETTINGS.profile.birthDate;
+      changed = true;
+    }
+    if (!s.profile.activityLevel) {
+      s.profile.activityLevel = INITIAL_SETTINGS.profile.activityLevel;
+      changed = true;
+    }
+    if (!s.nutritionShortcutName) {
+      s.nutritionShortcutName = INITIAL_SETTINGS.nutritionShortcutName;
+      changed = true;
+    }
+    if (!s.geminiModel) {
+      s.geminiModel = INITIAL_SETTINGS.geminiModel;
       changed = true;
     }
     // gasWebAppUrlが空、または旧デプロイURL（AKfycbxi...等）が残っている場合は最新デプロイURLに自動更新
@@ -887,5 +918,183 @@ export const StorageService = {
   deleteBodyMetric(date: string): void {
     const filtered = this.getBodyMetrics().filter(m => m.date !== date);
     setStored(KEYS.BODY_METRICS, filtered);
+  },
+
+  // 食事ログ履歴
+  getMealLogs(): MealLogItem[] {
+    const list = getStored<MealLogItem[]>(KEYS.MEAL_LOGS, []);
+    return list
+      .filter(item => item && item.id && item.date)
+      .sort((a, b) => new Date(b.loggedAt || b.date).getTime() - new Date(a.loggedAt || a.date).getTime());
+  },
+
+  saveMealLogs(logs: MealLogItem[]): void {
+    const seen = new Set<string>();
+    const unique = logs.filter(l => {
+      if (!l || !l.id || seen.has(l.id)) return false;
+      seen.add(l.id);
+      return true;
+    });
+    const sorted = unique.sort(
+      (a, b) => new Date(b.loggedAt || b.date).getTime() - new Date(a.loggedAt || a.date).getTime()
+    );
+    setStored(KEYS.MEAL_LOGS, sorted);
+  },
+
+  addMealLogItems(items: MealLogItem[]): MealLogItem[] {
+    const nowIso = new Date().toISOString();
+    const stamped = items.map(i => ({
+      ...i,
+      updatedAt: i.updatedAt || nowIso,
+    }));
+    const existing = this.getMealLogs();
+    const existingIds = new Set(stamped.map(i => i.id));
+    const merged = [...stamped, ...existing.filter(e => !existingIds.has(e.id))];
+    this.saveMealLogs(merged);
+    return this.getMealLogs();
+  },
+
+  updateMealLogItem(item: MealLogItem): MealLogItem[] {
+    const stamped: MealLogItem = {
+      ...item,
+      updatedAt: new Date().toISOString(),
+    };
+    const existing = this.getMealLogs();
+    const updated = existing.map(e => (e.id === stamped.id ? stamped : e));
+    this.saveMealLogs(updated);
+    return this.getMealLogs();
+  },
+
+  deleteMealLogItem(itemId: string): MealLogItem[] {
+    const filtered = this.getMealLogs().filter(e => e.id !== itemId);
+    this.saveMealLogs(filtered);
+    const deleted = this.getDeletedMealIds();
+    if (!deleted.includes(itemId)) {
+      setStored(KEYS.DELETED_MEAL_IDS, [...deleted, itemId]);
+    }
+    return this.getMealLogs();
+  },
+
+  getDeletedMealIds(): string[] {
+    return getStored<string[]>(KEYS.DELETED_MEAL_IDS, []);
+  },
+
+  removeDeletedMealIds(ids: string[]): void {
+    const removeSet = new Set(ids);
+    const remaining = this.getDeletedMealIds().filter(id => !removeSet.has(id));
+    setStored(KEYS.DELETED_MEAL_IDS, remaining);
+  },
+
+  markMealLogsSyncedWithHealth(itemIds: string[]): MealLogItem[] {
+    const idSet = new Set(itemIds);
+    const nowIso = new Date().toISOString();
+    const updated = this.getMealLogs().map(e =>
+      idSet.has(e.id) ? { ...e, isSyncedWithHealth: true, updatedAt: nowIso } : e
+    );
+    this.saveMealLogs(updated);
+    return this.getMealLogs();
+  },
+
+  // マイフード・定番セットマスタ
+  getFoodMasters(): FoodMasterItem[] {
+    const stored = localStorage.getItem(KEYS.FOOD_MASTERS);
+    if (stored === null) {
+      setStored(KEYS.FOOD_MASTERS, INITIAL_FOOD_MASTERS);
+      return INITIAL_FOOD_MASTERS;
+    }
+    const list = getStored<FoodMasterItem[]>(KEYS.FOOD_MASTERS, INITIAL_FOOD_MASTERS);
+    return list
+      .filter(f => f && f.id && f.name)
+      .sort((a, b) => (b.usageCount || 0) - (a.usageCount || 0));
+  },
+
+  saveFoodMasters(items: FoodMasterItem[]): void {
+    const seen = new Set<string>();
+    const unique = items.filter(f => {
+      if (!f || !f.id || seen.has(f.id)) return false;
+      seen.add(f.id);
+      return true;
+    });
+    setStored(KEYS.FOOD_MASTERS, unique);
+  },
+
+  upsertFoodMaster(item: FoodMasterItem): FoodMasterItem[] {
+    const stamped: FoodMasterItem = {
+      ...item,
+      updatedAt: item.updatedAt || new Date().toISOString(),
+    };
+    const existing = this.getFoodMasters();
+    const idx = existing.findIndex(f => f.id === stamped.id);
+    const next = idx >= 0 ? existing.map(f => (f.id === stamped.id ? stamped : f)) : [stamped, ...existing];
+    this.saveFoodMasters(next);
+    this.removeDeletedFoodIds([stamped.id]);
+    return this.getFoodMasters();
+  },
+
+  deleteFoodMaster(id: string): FoodMasterItem[] {
+    const filtered = this.getFoodMasters().filter(f => f.id !== id);
+    this.saveFoodMasters(filtered);
+    const deleted = this.getDeletedFoodIds();
+    if (!deleted.includes(id)) {
+      setStored(KEYS.DELETED_FOOD_IDS, [...deleted, id]);
+    }
+    return this.getFoodMasters();
+  },
+
+  getDeletedFoodIds(): string[] {
+    return getStored<string[]>(KEYS.DELETED_FOOD_IDS, []);
+  },
+
+  removeDeletedFoodIds(ids: string[]): void {
+    const removeSet = new Set(ids);
+    const remaining = this.getDeletedFoodIds().filter(id => !removeSet.has(id));
+    setStored(KEYS.DELETED_FOOD_IDS, remaining);
+  },
+
+  recordFoodMasterUsage(id: string): FoodMasterItem[] {
+    const nowIso = new Date().toISOString();
+    const updated = this.getFoodMasters().map(f =>
+      f.id === id ? { ...f, usageCount: (f.usageCount || 0) + 1, lastUsedAt: nowIso, updatedAt: nowIso } : f
+    );
+    this.saveFoodMasters(updated);
+    return this.getFoodMasters();
+  },
+
+  // 減量・栄養目標設定
+  getNutritionGoal(): NutritionGoalConfig {
+    const stored = getStored<Partial<NutritionGoalConfig>>(KEYS.NUTRITION_GOAL, {});
+    return {
+      ...INITIAL_NUTRITION_GOAL,
+      ...stored,
+    };
+  },
+
+  saveNutritionGoal(goal: NutritionGoalConfig): void {
+    setStored(KEYS.NUTRITION_GOAL, {
+      ...goal,
+      updatedAt: goal.updatedAt || new Date().toISOString(),
+    });
+  },
+
+  // Gemini APIキー (端末ローカルのみ保管、GAS同期対象外)
+  getGeminiApiKey(): string {
+    try {
+      return localStorage.getItem(KEYS.GEMINI_API_KEY) || '';
+    } catch {
+      return '';
+    }
+  },
+
+  saveGeminiApiKey(apiKey: string): void {
+    try {
+      const trimmed = apiKey.trim();
+      if (trimmed) {
+        localStorage.setItem(KEYS.GEMINI_API_KEY, trimmed);
+      } else {
+        localStorage.removeItem(KEYS.GEMINI_API_KEY);
+      }
+    } catch (e) {
+      console.error('Error saving Gemini API key:', e);
+    }
   },
 };

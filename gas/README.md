@@ -30,10 +30,16 @@ Workout Loggerのバックエンド（データベース）としてGoogleスプ
 4. 実行が完了すると、スプレッドシートに以下のシートタブが自動生成され、ヘッダーとサンプルデータが設定されます：
    - `schedule` (曜日設定)
    - `menus` (メニューマスタ)
-   - `menu_exercises` (メニュー構成種目)
    - `exercises` (種目マスタ)
-   - `workouts` (セッション履歴)
-   - `sets` (セット詳細履歴)
+   - `workouts` / `sets` (筋トレ履歴)
+   - `cardio_types` / `cardio_logs` (有酸素マスタ・履歴)
+   - `user_profile` / `body_metrics` (身体プロフィール・体組成履歴)
+   - `meal_logs` / `food_masters` / `nutrition_goals` (食事ログ・マイフード・減量目標設定)
+
+> **💡 AI栄養推定（GAS経由）を使う場合のスクリプトプロパティ設定**  
+> Apps Script 左メニューの **「プロジェクトの設定（⚙️）」** を開き、一番下の **「スクリプト プロパティ」** にて以下を追加してください（アプリ側の「設定」タブで端末ローカルにAPIキーを入れる場合は省略可能です）：
+> - プロパティ: `GEMINI_API_KEY`
+> - 値: `取得した Gemini API キー (AIza...)`
 
 ---
 
