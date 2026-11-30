@@ -927,6 +927,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             className="w-full bg-dark-800 border border-dark-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-violet-400 font-mono"
           >
             <option value="gemini-flash-latest">gemini-flash-latest (最新Flash自動選択・推奨)</option>
+            <option value="gemini-flash-lite-latest">gemini-flash-lite-latest (最新Flash-Lite・混雑回避向け)</option>
             <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (高速・軽量)</option>
             <option value="gemini-3.8-flash">gemini-3.8-flash (バランス型)</option>
             <option value="gemini-4-hydrogen">gemini-4-hydrogen (Gemini 4 Flash相当)</option>
@@ -962,7 +963,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold text-slate-300">アプリバージョン</span>
           <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-brand-neon/15 text-brand-neon font-bold">
-            v1.9.1 (Gemini最新モデル自動切替対応)
+            v1.9.2 (高負荷時モデル自動切替対応)
           </span>
         </div>
         <p className="text-[10px] text-slate-400 leading-relaxed">

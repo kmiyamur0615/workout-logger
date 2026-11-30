@@ -276,8 +276,11 @@ const DEPRECATED_GEMINI_MODELS = new Set([
 
 const FALLBACK_GEMINI_MODELS = [
   'gemini-flash-latest',
+  'gemini-flash-lite-latest',
   'gemini-3.5-flash-lite',
   'gemini-3.8-flash',
+  'gemini-3.6-flash',
+  'gemini-3.1-flash-lite',
   'gemini-4-hydrogen',
 ];
 
@@ -289,17 +292,39 @@ export function normalizeGeminiModel(model?: string): string {
   return m;
 }
 
-function isModelUnavailableError(httpCode?: number, msg?: string, useWebSearch?: boolean): boolean {
-  if (httpCode === 404) return true;
+export function isToolSpecificError(httpCode?: number, msg?: string, useWebSearch?: boolean): boolean {
+  if (!useWebSearch) return false;
   const text = (msg || '').toLowerCase();
   if (
     text.includes('google_search') ||
     text.includes('search grounding') ||
     text.includes('grounding') ||
-    text.includes('tool use')
+    text.includes('tool use') ||
+    text.includes('tools is not supported')
   ) {
-    return false;
+    return true;
   }
+  return httpCode === 400 && text.includes('tool');
+}
+
+export function isModelOverloadedError(httpCode?: number, msg?: string, useWebSearch?: boolean): boolean {
+  if (isToolSpecificError(httpCode, msg, useWebSearch)) return false;
+  if (httpCode === 503 || httpCode === 500 || httpCode === 502 || httpCode === 504) return true;
+  const text = (msg || '').toLowerCase();
+  return (
+    text.includes('high demand') ||
+    text.includes('overloaded') ||
+    text.includes('temporarily unavailable') ||
+    text.includes('service unavailable') ||
+    text.includes('try again later') ||
+    (httpCode === 429 && !text.includes('limit: 0'))
+  );
+}
+
+export function isModelUnavailableError(httpCode?: number, msg?: string, useWebSearch?: boolean): boolean {
+  if (httpCode === 404) return true;
+  if (isToolSpecificError(httpCode, msg, useWebSearch)) return false;
+  const text = (msg || '').toLowerCase();
   if (!useWebSearch && httpCode === 429 && text.includes('limit: 0')) {
     return true;
   }
@@ -313,12 +338,31 @@ function isModelUnavailableError(httpCode?: number, msg?: string, useWebSearch?:
   );
 }
 
-async function discoverAvailableGeminiModel(apiKey: string, exclude: Set<string>): Promise<string | null> {
+const EXCLUDED_DISCOVERY_KEYWORDS = [
+  'embedding',
+  'tts',
+  'image',
+  'audio',
+  'veo',
+  'imagen',
+  'robotics',
+  'computer-use',
+  'learnlm',
+  'gemma',
+  'live',
+  'aqa',
+];
+
+async function discoverAvailableGeminiModels(
+  apiKey: string,
+  exclude: Set<string>,
+  limit: number = 4
+): Promise<string[]> {
   try {
     const res = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`
     );
-    if (!res.ok) return null;
+    if (!res.ok) return [];
     const data = await res.json();
     const models: any[] = Array.isArray(data?.models) ? data.models : [];
     const usable = models
@@ -329,15 +373,30 @@ async function discoverAvailableGeminiModel(apiKey: string, exclude: Set<string>
           m.supportedGenerationMethods.includes('generateContent')
       )
       .map((m) => String(m.name).replace(/^models\//, ''))
-      .filter((name) => name.startsWith('gemini-') && !exclude.has(name));
+      .filter(
+        (name) =>
+          name.startsWith('gemini-') &&
+          !exclude.has(name) &&
+          !DEPRECATED_GEMINI_MODELS.has(name) &&
+          !EXCLUDED_DISCOVERY_KEYWORDS.some((kw) => name.includes(kw))
+      );
 
-    const flashCandidate =
-      usable.find((n) => n.includes('flash') && !n.includes('tts') && !n.includes('image')) ||
-      usable.find((n) => n.includes('hydrogen')) ||
-      usable.find((n) => !n.includes('embedding') && !n.includes('tts') && !n.includes('image'));
-    return flashCandidate || null;
+    const score = (name: string): number => {
+      if (name.includes('flash-lite')) return 300;
+      if (name.includes('flash')) return 200;
+      if (name.includes('hydrogen')) return 150;
+      return 100;
+    };
+
+    usable.sort((a, b) => {
+      const diff = score(b) - score(a);
+      if (diff !== 0) return diff;
+      return b.localeCompare(a);
+    });
+
+    return usable.slice(0, limit);
   } catch {
-    return null;
+    return [];
   }
 }
 
@@ -350,6 +409,7 @@ async function callDirectGeminiWithFallback(params: {
   const primary = normalizeGeminiModel(params.preferredModel);
   const candidates = Array.from(new Set([primary, ...FALLBACK_GEMINI_MODELS]));
   const tried = new Set<string>();
+  const overloadedModels: string[] = [];
   let lastError: any = null;
 
   const invokeModel = async (modelName: string) => {
@@ -396,22 +456,58 @@ async function callDirectGeminiWithFallback(params: {
     };
   };
 
-  for (const modelName of candidates) {
+  const tryModelList = async (list: string[]) => {
+    for (const modelName of list) {
+      try {
+        return await invokeModel(modelName);
+      } catch (err: any) {
+        lastError = err;
+        const msg = err?.rawBody || err?.message;
+        if (isToolSpecificError(err?.httpCode, msg, params.useWebSearch)) {
+          throw err;
+        }
+        if (isModelOverloadedError(err?.httpCode, msg, params.useWebSearch)) {
+          if (!overloadedModels.includes(modelName)) {
+            overloadedModels.push(modelName);
+          }
+          continue;
+        }
+        if (isModelUnavailableError(err?.httpCode, msg, params.useWebSearch)) {
+          continue;
+        }
+        throw err;
+      }
+    }
+    return null;
+  };
+
+  const firstPass = await tryModelList(candidates);
+  if (firstPass) return firstPass;
+
+  // 静的候補がすべて404/高負荷だった場合、APIキーで利用可能なモデルを動的取得して順番に試行
+  const discovered = await discoverAvailableGeminiModels(params.apiKey, tried, 4);
+  if (discovered.length > 0) {
+    const secondPass = await tryModelList(discovered);
+    if (secondPass) return secondPass;
+  }
+
+  // 全モデルが高負荷(503等)だった場合のみ、1.2秒待って最優先モデルを1回リトライ
+  if (overloadedModels.length > 0) {
+    await new Promise((resolve) => setTimeout(resolve, 1200));
     try {
-      return await invokeModel(modelName);
+      return await invokeModel(overloadedModels[0]);
     } catch (err: any) {
       lastError = err;
-      if (isModelUnavailableError(err?.httpCode, err?.rawBody || err?.message, params.useWebSearch)) {
-        continue;
-      }
-      throw err;
     }
   }
 
-  // 静的候補がすべて404/廃止だった場合、APIキーで利用可能なモデルを動的取得して再試行
-  const discovered = await discoverAvailableGeminiModel(params.apiKey, tried);
-  if (discovered) {
-    return await invokeModel(discovered);
+  if (lastError && isModelOverloadedError(lastError?.httpCode, lastError?.rawBody || lastError?.message, params.useWebSearch)) {
+    const friendly: any = new Error(
+      `Geminiサーバーが一時的に混雑しています（高負荷）。数秒後にもう一度お試しいただくか、「設定」タブで使用モデルを変更してください。(${lastError?.httpCode || '503'})`
+    );
+    friendly.httpCode = lastError?.httpCode;
+    friendly.rawBody = lastError?.rawBody;
+    throw friendly;
   }
 
   throw lastError || new Error('利用可能なGeminiモデルが見つかりませんでした');

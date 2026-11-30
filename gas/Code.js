@@ -1413,17 +1413,39 @@ function doPost(e) {
         geminiBody.generationConfig.responseMimeType = 'application/json';
       }
 
-      function isModelUnavailableGAS(httpCode, bodyStr) {
-        if (httpCode === 404) return true;
+      function isToolSpecificGAS(httpCode, bodyStr) {
+        if (!useWebSearch) return false;
         const lower = String(bodyStr || '').toLowerCase();
         if (
           lower.indexOf('google_search') >= 0 ||
           lower.indexOf('search grounding') >= 0 ||
           lower.indexOf('grounding') >= 0 ||
-          lower.indexOf('tool use') >= 0
+          lower.indexOf('tool use') >= 0 ||
+          lower.indexOf('tools is not supported') >= 0
         ) {
-          return false;
+          return true;
         }
+        return httpCode === 400 && lower.indexOf('tool') >= 0;
+      }
+
+      function isModelOverloadedGAS(httpCode, bodyStr) {
+        if (isToolSpecificGAS(httpCode, bodyStr)) return false;
+        if (httpCode === 503 || httpCode === 500 || httpCode === 502 || httpCode === 504) return true;
+        const lower = String(bodyStr || '').toLowerCase();
+        return (
+          lower.indexOf('high demand') >= 0 ||
+          lower.indexOf('overloaded') >= 0 ||
+          lower.indexOf('temporarily unavailable') >= 0 ||
+          lower.indexOf('service unavailable') >= 0 ||
+          lower.indexOf('try again later') >= 0 ||
+          (httpCode === 429 && lower.indexOf('limit: 0') < 0)
+        );
+      }
+
+      function isModelUnavailableGAS(httpCode, bodyStr) {
+        if (httpCode === 404) return true;
+        if (isToolSpecificGAS(httpCode, bodyStr)) return false;
+        const lower = String(bodyStr || '').toLowerCase();
         if (!useWebSearch && httpCode === 429 && lower.indexOf('limit: 0') >= 0) {
           return true;
         }
@@ -1437,13 +1459,17 @@ function doPost(e) {
         );
       }
 
-      function discoverFallbackModelGAS(triedMap) {
+      function discoverFallbackModelsGAS(triedMap, limit) {
+        const excludedKw = [
+          'embedding', 'tts', 'image', 'audio', 'veo', 'imagen',
+          'robotics', 'computer-use', 'learnlm', 'gemma', 'live', 'aqa'
+        ];
         try {
           const listRes = UrlFetchApp.fetch(
             'https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(apiKey),
             { method: 'get', muteHttpExceptions: true }
           );
-          if (listRes.getResponseCode() !== 200) return '';
+          if (listRes.getResponseCode() !== 200) return [];
           const listJson = JSON.parse(listRes.getContentText());
           const models = Array.isArray(listJson.models) ? listJson.models : [];
           const usable = [];
@@ -1452,65 +1478,62 @@ function doPost(e) {
             if (!m || !m.name || !Array.isArray(m.supportedGenerationMethods)) continue;
             if (m.supportedGenerationMethods.indexOf('generateContent') < 0) continue;
             const shortName = String(m.name).replace(/^models\//, '');
-            if (shortName.indexOf('gemini-') === 0 && !triedMap[shortName]) {
+            if (shortName.indexOf('gemini-') !== 0 || triedMap[shortName] || DEPRECATED_MODELS[shortName]) {
+              continue;
+            }
+            let skip = false;
+            for (let k = 0; k < excludedKw.length; k++) {
+              if (shortName.indexOf(excludedKw[k]) >= 0) {
+                skip = true;
+                break;
+              }
+            }
+            if (!skip) {
               usable.push(shortName);
             }
           }
-          for (let i = 0; i < usable.length; i++) {
-            if (usable[i].indexOf('flash') >= 0 && usable[i].indexOf('tts') < 0 && usable[i].indexOf('image') < 0) {
-              return usable[i];
-            }
+          function scoreModel(name) {
+            if (name.indexOf('flash-lite') >= 0) return 300;
+            if (name.indexOf('flash') >= 0) return 200;
+            if (name.indexOf('hydrogen') >= 0) return 150;
+            return 100;
           }
-          for (let i = 0; i < usable.length; i++) {
-            if (usable[i].indexOf('hydrogen') >= 0) return usable[i];
-          }
-          for (let i = 0; i < usable.length; i++) {
-            if (usable[i].indexOf('embedding') < 0 && usable[i].indexOf('tts') < 0 && usable[i].indexOf('image') < 0) {
-              return usable[i];
-            }
-          }
-          return '';
+          usable.sort(function(a, b) {
+            const diff = scoreModel(b) - scoreModel(a);
+            if (diff !== 0) return diff;
+            return a < b ? 1 : (a > b ? -1 : 0);
+          });
+          return usable.slice(0, limit || 4);
         } catch (_) {
-          return '';
+          return [];
         }
       }
 
-      const candidateModels = [primaryModel, 'gemini-flash-latest', 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-hydrogen'];
+      const candidateModels = [
+        primaryModel,
+        'gemini-flash-latest',
+        'gemini-flash-lite-latest',
+        'gemini-3.5-flash-lite',
+        'gemini-3.8-flash',
+        'gemini-3.6-flash',
+        'gemini-3.1-flash-lite',
+        'gemini-4-hydrogen'
+      ];
       const triedModels = {};
+      const overloadedModels = [];
       let code = 0;
       let bodyText = '';
       let usedModel = primaryModel;
       let succeeded = false;
+      let stoppedOnNonFallbackError = false;
 
-      for (let idx = 0; idx < candidateModels.length; idx++) {
-        const mName = candidateModels[idx];
-        if (!mName || triedModels[mName]) continue;
-        triedModels[mName] = true;
-        usedModel = mName;
-        const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(mName) + ':generateContent?key=' + encodeURIComponent(apiKey);
-        const res = UrlFetchApp.fetch(endpoint, {
-          method: 'post',
-          contentType: 'application/json',
-          muteHttpExceptions: true,
-          payload: JSON.stringify(geminiBody)
-        });
-        code = res.getResponseCode();
-        bodyText = res.getContentText();
-        if (code >= 200 && code < 300) {
-          succeeded = true;
-          break;
-        }
-        if (!isModelUnavailableGAS(code, bodyText)) {
-          break;
-        }
-      }
-
-      // 静的候補がすべてモデル未検出だった場合、APIキーで利用可能なモデルを動的取得して再試行
-      if (!succeeded && isModelUnavailableGAS(code, bodyText)) {
-        const discovered = discoverFallbackModelGAS(triedModels);
-        if (discovered) {
-          usedModel = discovered;
-          const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(discovered) + ':generateContent?key=' + encodeURIComponent(apiKey);
+      function tryCandidateListGAS(list) {
+        for (let idx = 0; idx < list.length; idx++) {
+          const mName = list[idx];
+          if (!mName || triedModels[mName]) continue;
+          triedModels[mName] = true;
+          usedModel = mName;
+          const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(mName) + ':generateContent?key=' + encodeURIComponent(apiKey);
           const res = UrlFetchApp.fetch(endpoint, {
             method: 'post',
             contentType: 'application/json',
@@ -1521,17 +1544,67 @@ function doPost(e) {
           bodyText = res.getContentText();
           if (code >= 200 && code < 300) {
             succeeded = true;
+            return;
           }
+          if (isToolSpecificGAS(code, bodyText)) {
+            stoppedOnNonFallbackError = true;
+            return;
+          }
+          if (isModelOverloadedGAS(code, bodyText)) {
+            if (overloadedModels.indexOf(mName) < 0) {
+              overloadedModels.push(mName);
+            }
+            continue;
+          }
+          if (isModelUnavailableGAS(code, bodyText)) {
+            continue;
+          }
+          stoppedOnNonFallbackError = true;
+          return;
+        }
+      }
+
+      tryCandidateListGAS(candidateModels);
+
+      // 静的候補がすべて404/高負荷だった場合、APIキーで利用可能なモデルを動的取得して順番に再試行
+      if (!succeeded && !stoppedOnNonFallbackError) {
+        const discoveredList = discoverFallbackModelsGAS(triedModels, 4);
+        if (discoveredList.length > 0) {
+          tryCandidateListGAS(discoveredList);
+        }
+      }
+
+      // 全モデルが高負荷(503等)だった場合、1.2秒待って最優先の高負荷モデルを1回リトライ
+      if (!succeeded && !stoppedOnNonFallbackError && overloadedModels.length > 0) {
+        Utilities.sleep(1200);
+        const retryModel = overloadedModels[0];
+        usedModel = retryModel;
+        const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(retryModel) + ':generateContent?key=' + encodeURIComponent(apiKey);
+        const res = UrlFetchApp.fetch(endpoint, {
+          method: 'post',
+          contentType: 'application/json',
+          muteHttpExceptions: true,
+          payload: JSON.stringify(geminiBody)
+        });
+        code = res.getResponseCode();
+        bodyText = res.getContentText();
+        if (code >= 200 && code < 300) {
+          succeeded = true;
         }
       }
 
       if (!succeeded) {
+        const isToolErr = useWebSearch && (isToolSpecificGAS(code, bodyText) || code === 400 || code === 403 || code === 429);
+        const isOverloaded = isModelOverloadedGAS(code, bodyText);
+        const errMessage = isOverloaded
+          ? 'Geminiサーバーが一時的に混雑しています（高負荷）。数秒後にもう一度お試しいただくか、「設定」タブで使用モデルを変更してください。(' + usedModel + ' / HTTP ' + code + ')'
+          : 'Gemini APIエラー (' + usedModel + ' / HTTP ' + code + '): ' + bodyText.slice(0, 200);
         return ContentService.createTextOutput(JSON.stringify({
           status: 'error',
           httpCode: code,
           usedModel: usedModel,
-          toolError: useWebSearch && !isModelUnavailableGAS(code, bodyText),
-          message: 'Gemini APIエラー (' + usedModel + ' / HTTP ' + code + '): ' + bodyText.slice(0, 200)
+          toolError: isToolErr,
+          message: errMessage
         })).setMimeType(ContentService.MimeType.JSON);
       }
 
