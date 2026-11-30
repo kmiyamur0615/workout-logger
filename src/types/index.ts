@@ -192,6 +192,7 @@ export interface MealLogItem {
   date: string; // "YYYY-MM-DD"
   category: MealCategory;
   name: string;
+  brand?: string; // 店名・メーカー名 (任意)
   servings: number; // 分量倍率 (デフォルト 1)
   calories: number; // kcal
   proteinG: number; // g
@@ -204,7 +205,7 @@ export interface MealLogItem {
   updatedAt?: string; // ISO datetime (同期競合解決用)
   isSyncedWithHealth?: boolean;
   note?: string;
-  source?: 'manual' | 'myfood' | 'ai_text' | 'ai_image' | 'copy';
+  source?: 'manual' | 'myfood' | 'ai_text' | 'ai_image' | 'web_search' | 'copy';
 }
 
 // 定番セット内の構成品目
@@ -218,10 +219,15 @@ export interface FoodSetSubItem {
   fiberG?: number;
 }
 
-// マイフード & 定番セットマスタ
+// マイフード & 定番セット & Web登録食品マスタ
 export interface FoodMasterItem {
   id: string;
   name: string;
+  brand?: string; // 店名・メーカー・チェーン名 (例: セブンイレブン, 吉野家, ザバス)
+  amountLabel?: string; // 基準量 (例: 並盛, 1袋, 1個)
+  sourceUrl?: string; // Web検索で参照した公式ページURL
+  sourceTitle?: string; // 参照元サイト名・ページタイトル
+  isWebVerified?: boolean; // Google検索グラウンディングで取得した公称情報か
   isMealSet?: boolean;
   defaultCategory?: MealCategory;
   calories: number;

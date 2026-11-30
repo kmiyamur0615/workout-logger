@@ -493,7 +493,14 @@ export function App() {
               const maxUsage = Math.max(lf.usageCount || 0, rf.usageCount || 0);
               const base = lTime >= rTime ? lf : rf;
               foodMap.set(lf.id, { ...base, usageCount: maxUsage });
-              if (lTime > rTime && (lf.name !== rf.name || lf.calories !== rf.calories)) {
+              if (
+                lTime > rTime &&
+                (lf.name !== rf.name ||
+                  lf.calories !== rf.calories ||
+                  (lf.brand || '') !== (rf.brand || '') ||
+                  (lf.sourceUrl || '') !== (rf.sourceUrl || '') ||
+                  Boolean(lf.isWebVerified) !== Boolean(rf.isWebVerified))
+              ) {
                 shouldUploadFoods = true;
               }
             }

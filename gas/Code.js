@@ -159,24 +159,32 @@ function setupSpreadsheet() {
     mealSheet.appendRow([
       'item_id', 'date', 'category', 'name', 'servings',
       'calories', 'protein_g', 'fat_g', 'carbs_g', 'salt_g', 'fiber_g',
-      'logged_at', 'is_synced_health', 'note', 'source', 'updated_at'
+      'logged_at', 'is_synced_health', 'note', 'source', 'updated_at', 'brand'
     ]);
-    mealSheet.getRange(1, 1, 1, 16).setBackground('#1e293b').setFontColor('#ffffff').setFontWeight('bold');
-  } else if (mealSheet.getLastColumn() < 16) {
-    ensureSheetMinColumns(mealSheet, 16);
-    mealSheet.getRange(1, 16).setValue('updated_at');
+    mealSheet.getRange(1, 1, 1, 17).setBackground('#1e293b').setFontColor('#ffffff').setFontWeight('bold');
+  } else if (mealSheet.getLastColumn() < 17) {
+    ensureSheetMinColumns(mealSheet, 17);
+    if (mealSheet.getLastColumn() < 16) {
+      mealSheet.getRange(1, 16, 1, 2).setValues([['updated_at', 'brand']]);
+    } else {
+      mealSheet.getRange(1, 17).setValue('brand');
+    }
   }
 
-  // 11. food_masters (マイフード・定番セット)
+  // 11. food_masters (マイフード・定番セット・Web登録食品DB)
   let fmSheet = ss.getSheetByName('food_masters');
   if (!fmSheet) {
     fmSheet = ss.insertSheet('food_masters');
     fmSheet.appendRow([
       'food_id', 'name', 'is_meal_set', 'default_category',
       'calories', 'protein_g', 'fat_g', 'carbs_g', 'salt_g', 'fiber_g',
-      'usage_count', 'last_used_at', 'items_json'
+      'usage_count', 'last_used_at', 'items_json',
+      'brand', 'amount_label', 'source_url', 'source_title', 'is_web_verified'
     ]);
-    fmSheet.getRange(1, 1, 1, 13).setBackground('#1e293b').setFontColor('#ffffff').setFontWeight('bold');
+    fmSheet.getRange(1, 1, 1, 18).setBackground('#1e293b').setFontColor('#ffffff').setFontWeight('bold');
+  } else if (fmSheet.getLastColumn() < 18) {
+    ensureSheetMinColumns(fmSheet, 18);
+    fmSheet.getRange(1, 14, 1, 5).setValues([['brand', 'amount_label', 'source_url', 'source_title', 'is_web_verified']]);
   }
 
   // 12. nutrition_goals (減量・栄養目標設定)
@@ -793,6 +801,7 @@ function doGet(e) {
         date: dKey,
         category: String(r[2] || 'snack'),
         name: String(r[3] || '食事'),
+        brand: r[16] ? String(r[16]).trim() : undefined,
         servings: Number(r[4]) > 0 ? Number(r[4]) : 1,
         calories: Number(r[5]) || 0,
         proteinG: Number(r[6]) || 0,
@@ -833,6 +842,11 @@ function doGet(e) {
       foodMasters.push({
         id: fId,
         name: fName,
+        brand: r[13] ? String(r[13]).trim() : undefined,
+        amountLabel: r[14] ? String(r[14]).trim() : undefined,
+        sourceUrl: r[15] ? String(r[15]).trim() : undefined,
+        sourceTitle: r[16] ? String(r[16]).trim() : undefined,
+        isWebVerified: String(r[17]).toUpperCase() === 'TRUE',
         isMealSet: String(r[2]).toUpperCase() === 'TRUE',
         defaultCategory: r[3] ? String(r[3]) : undefined,
         calories: Number(r[4]) || 0,
@@ -1189,11 +1203,14 @@ function doPost(e) {
         mealSheet.appendRow([
           'item_id', 'date', 'category', 'name', 'servings',
           'calories', 'protein_g', 'fat_g', 'carbs_g', 'salt_g', 'fiber_g',
-          'logged_at', 'is_synced_health', 'note', 'source', 'updated_at'
+          'logged_at', 'is_synced_health', 'note', 'source', 'updated_at', 'brand'
         ]);
-        mealSheet.getRange(1, 1, 1, 16).setBackground('#1e293b').setFontColor('#ffffff').setFontWeight('bold');
+        mealSheet.getRange(1, 1, 1, 17).setBackground('#1e293b').setFontColor('#ffffff').setFontWeight('bold');
       } else {
-        ensureSheetMinColumns(mealSheet, 16);
+        ensureSheetMinColumns(mealSheet, 17);
+        if (mealSheet.getLastColumn() < 17) {
+          mealSheet.getRange(1, 17).setValue('brand');
+        }
       }
 
       const existingData = mealSheet.getDataRange().getValues();
@@ -1202,7 +1219,7 @@ function doPost(e) {
         const r = existingData[i];
         const mId = String(r[0] || '').trim();
         if (!mId) continue;
-        const padded = padRow(r, 16);
+        const padded = padRow(r, 17);
         padded[0] = mId;
         padded[1] = normalizeDateKeyGAS(r[1]) || String(r[1] || '');
         mapById[mId] = padded;
@@ -1229,7 +1246,8 @@ function doPost(e) {
           item.isSyncedWithHealth ? 'TRUE' : 'FALSE',
           item.note || '',
           item.source || '',
-          item.updatedAt || loggedIso
+          item.updatedAt || loggedIso,
+          item.brand || ''
         ];
       });
 
@@ -1241,10 +1259,10 @@ function doPost(e) {
 
       const lastRow = mealSheet.getLastRow();
       if (lastRow > 1) {
-        mealSheet.getRange(2, 1, lastRow - 1, 16).clearContent();
+        mealSheet.getRange(2, 1, lastRow - 1, 17).clearContent();
       }
       if (outRows.length > 0) {
-        mealSheet.getRange(2, 1, outRows.length, 16).setValues(outRows);
+        mealSheet.getRange(2, 1, outRows.length, 17).setValues(outRows);
       }
 
       return ContentService.createTextOutput(JSON.stringify({ status: 'success', count: outRows.length }))
@@ -1256,29 +1274,29 @@ function doPost(e) {
       const targetId = String(data.itemId).trim();
       const mealSheet = ss.getSheetByName('meal_logs');
       if (mealSheet && targetId) {
-        ensureSheetMinColumns(mealSheet, 16);
+        ensureSheetMinColumns(mealSheet, 17);
         const existingData = mealSheet.getDataRange().getValues();
         const remaining = [];
         for (let i = 1; i < existingData.length; i++) {
           const r = existingData[i];
           const mId = String(r[0] || '').trim();
           if (mId && mId !== targetId) {
-            remaining.push(padRow(r, 16));
+            remaining.push(padRow(r, 17));
           }
         }
         const lastRow = mealSheet.getLastRow();
         if (lastRow > 1) {
-          mealSheet.getRange(2, 1, lastRow - 1, 16).clearContent();
+          mealSheet.getRange(2, 1, lastRow - 1, 17).clearContent();
         }
         if (remaining.length > 0) {
-          mealSheet.getRange(2, 1, remaining.length, 16).setValues(remaining);
+          mealSheet.getRange(2, 1, remaining.length, 17).setValues(remaining);
         }
       }
       return ContentService.createTextOutput(JSON.stringify({ status: 'success' }))
         .setMimeType(ContentService.MimeType.JSON);
     }
 
-    // マイフード・定番セットの保存
+    // マイフード・定番セット・Web登録食品DBの保存
     if (data.action === 'SAVE_FOOD_MASTERS' && Array.isArray(data.foodMasters)) {
       let fmSheet = ss.getSheetByName('food_masters');
       if (!fmSheet) {
@@ -1286,13 +1304,19 @@ function doPost(e) {
         fmSheet.appendRow([
           'food_id', 'name', 'is_meal_set', 'default_category',
           'calories', 'protein_g', 'fat_g', 'carbs_g', 'salt_g', 'fiber_g',
-          'usage_count', 'last_used_at', 'items_json'
+          'usage_count', 'last_used_at', 'items_json',
+          'brand', 'amount_label', 'source_url', 'source_title', 'is_web_verified'
         ]);
-        fmSheet.getRange(1, 1, 1, 13).setBackground('#1e293b').setFontColor('#ffffff').setFontWeight('bold');
+        fmSheet.getRange(1, 1, 1, 18).setBackground('#1e293b').setFontColor('#ffffff').setFontWeight('bold');
+      } else {
+        ensureSheetMinColumns(fmSheet, 18);
+        if (fmSheet.getLastColumn() < 18) {
+          fmSheet.getRange(1, 14, 1, 5).setValues([['brand', 'amount_label', 'source_url', 'source_title', 'is_web_verified']]);
+        }
       }
       const lastRow = fmSheet.getLastRow();
       if (lastRow > 1) {
-        fmSheet.getRange(2, 1, lastRow - 1, 13).clearContent();
+        fmSheet.getRange(2, 1, lastRow - 1, 18).clearContent();
       }
       const rows = data.foodMasters.map(function(fm) {
         return [
@@ -1308,11 +1332,16 @@ function doPost(e) {
           fm.fiberG !== undefined && fm.fiberG !== null ? Number(fm.fiberG) : '',
           Number(fm.usageCount) || 0,
           fm.lastUsedAt || '',
-          fm.items ? JSON.stringify(fm.items) : ''
+          fm.items ? JSON.stringify(fm.items) : '',
+          fm.brand || '',
+          fm.amountLabel || '',
+          fm.sourceUrl || '',
+          fm.sourceTitle || '',
+          fm.isWebVerified ? 'TRUE' : 'FALSE'
         ];
       });
       if (rows.length > 0) {
-        fmSheet.getRange(2, 1, rows.length, 13).setValues(rows);
+        fmSheet.getRange(2, 1, rows.length, 18).setValues(rows);
       }
 
       return ContentService.createTextOutput(JSON.stringify({ status: 'success' }))
@@ -1339,7 +1368,7 @@ function doPost(e) {
         .setMimeType(ContentService.MimeType.JSON);
     }
 
-    // Gemini API プロキシによる食事栄養推定 (スクリプトプロパティ GEMINI_API_KEY を使用)
+    // Gemini API プロキシによる食事栄養推定 / Web検索グラウンディング (スクリプトプロパティ GEMINI_API_KEY を使用)
     if (data.action === 'ESTIMATE_NUTRITION') {
       const apiKey = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY');
       if (!apiKey) {
@@ -1350,9 +1379,10 @@ function doPost(e) {
       }
 
       const model = String(data.model || 'gemini-2.5-flash').trim();
+      const useWebSearch = Boolean(data.useWebSearch);
       const parts = [{ text: String(data.prompt || '') }];
       if (data.text) {
-        parts.push({ text: '食事のメモ・補足:\n' + String(data.text) });
+        parts.push({ text: useWebSearch ? String(data.text) : ('食事のメモ・補足:\n' + String(data.text)) });
       }
       if (data.imageBase64) {
         parts.push({
@@ -1363,18 +1393,24 @@ function doPost(e) {
         });
       }
 
+      const geminiBody = {
+        contents: [{ parts: parts }],
+        generationConfig: {
+          temperature: useWebSearch ? 0.1 : 0.2
+        }
+      };
+      if (useWebSearch) {
+        geminiBody.tools = [{ google_search: {} }];
+      } else {
+        geminiBody.generationConfig.responseMimeType = 'application/json';
+      }
+
       const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(apiKey);
       const res = UrlFetchApp.fetch(endpoint, {
         method: 'post',
         contentType: 'application/json',
         muteHttpExceptions: true,
-        payload: JSON.stringify({
-          contents: [{ parts: parts }],
-          generationConfig: {
-            temperature: 0.2,
-            responseMimeType: 'application/json'
-          }
-        })
+        payload: JSON.stringify(geminiBody)
       });
 
       const code = res.getResponseCode();
@@ -1382,14 +1418,21 @@ function doPost(e) {
       if (code < 200 || code >= 300) {
         return ContentService.createTextOutput(JSON.stringify({
           status: 'error',
+          httpCode: code,
+          toolError: useWebSearch,
           message: 'Gemini APIエラー (HTTP ' + code + '): ' + bodyText.slice(0, 200)
         })).setMimeType(ContentService.MimeType.JSON);
       }
 
       const parsed = JSON.parse(bodyText);
-      const candidateText = parsed && parsed.candidates && parsed.candidates[0] && parsed.candidates[0].content && parsed.candidates[0].content.parts && parsed.candidates[0].content.parts[0]
-        ? parsed.candidates[0].content.parts[0].text
-        : '';
+      const rawParts = parsed && parsed.candidates && parsed.candidates[0] && parsed.candidates[0].content && Array.isArray(parsed.candidates[0].content.parts)
+        ? parsed.candidates[0].content.parts
+        : [];
+      const candidateText = rawParts
+        .filter(function(p) { return p && typeof p.text === 'string' && !p.thought; })
+        .map(function(p) { return p.text; })
+        .join('\n')
+        .trim();
 
       if (!candidateText) {
         return ContentService.createTextOutput(JSON.stringify({
@@ -1398,9 +1441,27 @@ function doPost(e) {
         })).setMimeType(ContentService.MimeType.JSON);
       }
 
+      // Google検索グラウンディングの参照元ソースを抽出
+      const groundingSources = [];
+      const chunks = parsed && parsed.candidates && parsed.candidates[0] && parsed.candidates[0].groundingMetadata && Array.isArray(parsed.candidates[0].groundingMetadata.groundingChunks)
+        ? parsed.candidates[0].groundingMetadata.groundingChunks
+        : [];
+      const seenUrls = {};
+      for (let i = 0; i < chunks.length; i++) {
+        const w = chunks[i] && chunks[i].web;
+        if (w && w.uri && !seenUrls[w.uri]) {
+          seenUrls[w.uri] = true;
+          groundingSources.push({
+            uri: String(w.uri),
+            title: w.title ? String(w.title) : ''
+          });
+        }
+      }
+
       return ContentService.createTextOutput(JSON.stringify({
         status: 'success',
-        result: candidateText
+        result: candidateText,
+        groundingSources: groundingSources
       })).setMimeType(ContentService.MimeType.JSON);
     }
 

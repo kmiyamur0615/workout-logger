@@ -498,12 +498,13 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
     onUpsertFoodMaster({
       id: `food-${Date.now()}`,
       name: item.name,
+      brand: item.brand,
       defaultCategory: item.category,
       calories: Math.round(item.calories / baseServings),
       proteinG: round1(item.proteinG / baseServings),
       fatG: round1(item.fatG / baseServings),
       carbsG: round1(item.carbsG / baseServings),
-      saltG: round1(item.saltG / baseServings),
+      saltG: Math.round((item.saltG / baseServings) * 100) / 100,
       fiberG: item.fiberG !== undefined ? round1(item.fiberG / baseServings) : undefined,
       usageCount: 1,
       lastUsedAt: new Date().toISOString(),
@@ -1018,6 +1019,11 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
                             className="flex-1 text-left min-w-0"
                           >
                             <div className="flex items-center gap-1.5">
+                              {item.brand && (
+                                <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 text-[9px] font-bold shrink-0">
+                                  {item.brand}
+                                </span>
+                              )}
                               <span className="text-xs font-bold text-white truncate">
                                 {item.name}
                               </span>

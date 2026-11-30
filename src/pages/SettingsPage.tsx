@@ -955,7 +955,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold text-slate-300">アプリバージョン</span>
           <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-brand-neon/15 text-brand-neon font-bold">
-            v1.8 (食事管理・AI栄養推定対応)
+            v1.9 (Web公式栄養検索・食品DB対応)
           </span>
         </div>
         <p className="text-[10px] text-slate-400 leading-relaxed">

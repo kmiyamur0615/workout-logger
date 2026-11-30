@@ -398,7 +398,7 @@ export const GasApiService = {
     }
   },
 
-  // GASプロキシ経由での Gemini AI 栄養推定
+  // GASプロキシ経由での Gemini AI 栄養推定 / Web検索グラウンディング
   async estimateNutritionViaGas(
     gasUrl: string,
     params: {
@@ -407,8 +407,9 @@ export const GasApiService = {
       imageMimeType?: string;
       model?: string;
       prompt: string;
+      useWebSearch?: boolean;
     }
-  ): Promise<any> {
+  ): Promise<{ result: any; groundingSources?: { uri: string; title?: string }[] }> {
     if (!gasUrl) {
       throw new Error('GAS Web App URLが設定されていません');
     }
@@ -420,6 +421,7 @@ export const GasApiService = {
       imageMimeType: params.imageMimeType || 'image/jpeg',
       model: params.model || 'gemini-2.5-flash',
       prompt: params.prompt,
+      useWebSearch: Boolean(params.useWebSearch),
     };
 
     const response = await fetch(gasUrl, {
@@ -434,8 +436,14 @@ export const GasApiService = {
 
     const resJson = await response.json();
     if (resJson.status !== 'success') {
-      throw new Error(resJson.message || 'GAS経由のAI栄養推定に失敗しました');
+      const err: any = new Error(resJson.message || 'GAS経由のAI栄養推定に失敗しました');
+      err.httpCode = resJson.httpCode;
+      err.toolError = Boolean(resJson.toolError);
+      throw err;
     }
-    return resJson.result;
+    return {
+      result: resJson.result,
+      groundingSources: Array.isArray(resJson.groundingSources) ? resJson.groundingSources : undefined,
+    };
   },
 };
