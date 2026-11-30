@@ -276,7 +276,12 @@ export const StorageService = {
       s.nutritionShortcutName = INITIAL_SETTINGS.nutritionShortcutName;
       changed = true;
     }
-    if (!s.geminiModel) {
+    if (
+      !s.geminiModel ||
+      ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-1.5-pro'].includes(
+        s.geminiModel.trim()
+      )
+    ) {
       s.geminiModel = INITIAL_SETTINGS.geminiModel;
       changed = true;
     }

@@ -1378,7 +1378,15 @@ function doPost(e) {
         })).setMimeType(ContentService.MimeType.JSON);
       }
 
-      const model = String(data.model || 'gemini-2.5-flash').trim();
+      const DEPRECATED_MODELS = {
+        'gemini-2.5-flash': true,
+        'gemini-2.5-pro': true,
+        'gemini-2.0-flash': true,
+        'gemini-1.5-flash': true,
+        'gemini-1.5-pro': true
+      };
+      const rawModel = String(data.model || '').trim();
+      const primaryModel = (!rawModel || DEPRECATED_MODELS[rawModel]) ? 'gemini-flash-latest' : rawModel;
       const useWebSearch = Boolean(data.useWebSearch);
       const parts = [{ text: String(data.prompt || '') }];
       if (data.text) {
@@ -1405,22 +1413,125 @@ function doPost(e) {
         geminiBody.generationConfig.responseMimeType = 'application/json';
       }
 
-      const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(apiKey);
-      const res = UrlFetchApp.fetch(endpoint, {
-        method: 'post',
-        contentType: 'application/json',
-        muteHttpExceptions: true,
-        payload: JSON.stringify(geminiBody)
-      });
+      function isModelUnavailableGAS(httpCode, bodyStr) {
+        if (httpCode === 404) return true;
+        const lower = String(bodyStr || '').toLowerCase();
+        if (
+          lower.indexOf('google_search') >= 0 ||
+          lower.indexOf('search grounding') >= 0 ||
+          lower.indexOf('grounding') >= 0 ||
+          lower.indexOf('tool use') >= 0
+        ) {
+          return false;
+        }
+        if (!useWebSearch && httpCode === 429 && lower.indexOf('limit: 0') >= 0) {
+          return true;
+        }
+        return (
+          lower.indexOf('not found') >= 0 ||
+          lower.indexOf('not available') >= 0 ||
+          lower.indexOf('no longer available') >= 0 ||
+          lower.indexOf('deprecated') >= 0 ||
+          lower.indexOf('not supported for generatecontent') >= 0 ||
+          lower.indexOf('invalid model') >= 0
+        );
+      }
 
-      const code = res.getResponseCode();
-      const bodyText = res.getContentText();
-      if (code < 200 || code >= 300) {
+      function discoverFallbackModelGAS(triedMap) {
+        try {
+          const listRes = UrlFetchApp.fetch(
+            'https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(apiKey),
+            { method: 'get', muteHttpExceptions: true }
+          );
+          if (listRes.getResponseCode() !== 200) return '';
+          const listJson = JSON.parse(listRes.getContentText());
+          const models = Array.isArray(listJson.models) ? listJson.models : [];
+          const usable = [];
+          for (let i = 0; i < models.length; i++) {
+            const m = models[i];
+            if (!m || !m.name || !Array.isArray(m.supportedGenerationMethods)) continue;
+            if (m.supportedGenerationMethods.indexOf('generateContent') < 0) continue;
+            const shortName = String(m.name).replace(/^models\//, '');
+            if (shortName.indexOf('gemini-') === 0 && !triedMap[shortName]) {
+              usable.push(shortName);
+            }
+          }
+          for (let i = 0; i < usable.length; i++) {
+            if (usable[i].indexOf('flash') >= 0 && usable[i].indexOf('tts') < 0 && usable[i].indexOf('image') < 0) {
+              return usable[i];
+            }
+          }
+          for (let i = 0; i < usable.length; i++) {
+            if (usable[i].indexOf('hydrogen') >= 0) return usable[i];
+          }
+          for (let i = 0; i < usable.length; i++) {
+            if (usable[i].indexOf('embedding') < 0 && usable[i].indexOf('tts') < 0 && usable[i].indexOf('image') < 0) {
+              return usable[i];
+            }
+          }
+          return '';
+        } catch (_) {
+          return '';
+        }
+      }
+
+      const candidateModels = [primaryModel, 'gemini-flash-latest', 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-4-hydrogen'];
+      const triedModels = {};
+      let code = 0;
+      let bodyText = '';
+      let usedModel = primaryModel;
+      let succeeded = false;
+
+      for (let idx = 0; idx < candidateModels.length; idx++) {
+        const mName = candidateModels[idx];
+        if (!mName || triedModels[mName]) continue;
+        triedModels[mName] = true;
+        usedModel = mName;
+        const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(mName) + ':generateContent?key=' + encodeURIComponent(apiKey);
+        const res = UrlFetchApp.fetch(endpoint, {
+          method: 'post',
+          contentType: 'application/json',
+          muteHttpExceptions: true,
+          payload: JSON.stringify(geminiBody)
+        });
+        code = res.getResponseCode();
+        bodyText = res.getContentText();
+        if (code >= 200 && code < 300) {
+          succeeded = true;
+          break;
+        }
+        if (!isModelUnavailableGAS(code, bodyText)) {
+          break;
+        }
+      }
+
+      // 静的候補がすべてモデル未検出だった場合、APIキーで利用可能なモデルを動的取得して再試行
+      if (!succeeded && isModelUnavailableGAS(code, bodyText)) {
+        const discovered = discoverFallbackModelGAS(triedModels);
+        if (discovered) {
+          usedModel = discovered;
+          const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(discovered) + ':generateContent?key=' + encodeURIComponent(apiKey);
+          const res = UrlFetchApp.fetch(endpoint, {
+            method: 'post',
+            contentType: 'application/json',
+            muteHttpExceptions: true,
+            payload: JSON.stringify(geminiBody)
+          });
+          code = res.getResponseCode();
+          bodyText = res.getContentText();
+          if (code >= 200 && code < 300) {
+            succeeded = true;
+          }
+        }
+      }
+
+      if (!succeeded) {
         return ContentService.createTextOutput(JSON.stringify({
           status: 'error',
           httpCode: code,
-          toolError: useWebSearch,
-          message: 'Gemini APIエラー (HTTP ' + code + '): ' + bodyText.slice(0, 200)
+          usedModel: usedModel,
+          toolError: useWebSearch && !isModelUnavailableGAS(code, bodyText),
+          message: 'Gemini APIエラー (' + usedModel + ' / HTTP ' + code + '): ' + bodyText.slice(0, 200)
         })).setMimeType(ContentService.MimeType.JSON);
       }
 
@@ -1461,6 +1572,7 @@ function doPost(e) {
       return ContentService.createTextOutput(JSON.stringify({
         status: 'success',
         result: candidateText,
+        usedModel: usedModel,
         groundingSources: groundingSources
       })).setMimeType(ContentService.MimeType.JSON);
     }

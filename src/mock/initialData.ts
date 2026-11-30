@@ -119,7 +119,7 @@ export const INITIAL_SETTINGS: AppSettings = {
     walk: 'CardioSync_Walk',
   },
   nutritionShortcutName: 'NutritionLoggerSync',
-  geminiModel: 'gemini-2.5-flash',
+  geminiModel: 'gemini-flash-latest',
   weightUnit: 'kg',
   hapticsEnabled: true,
   autoSyncGAS: true,

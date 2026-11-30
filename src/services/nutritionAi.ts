@@ -264,6 +264,159 @@ Google検索ツールを使って、ユーザーが指定した「店名・メ�
 - 公式サイトに食物繊維の記載がない場合は 0 または妥当な数値を入れ、fiberNote に「公式非公開」等と記載すること。
 - 数値フィールドは必ず 0 以上の数値型にすること。`;
 
+export const DEFAULT_GEMINI_MODEL = 'gemini-flash-latest';
+
+const DEPRECATED_GEMINI_MODELS = new Set([
+  'gemini-2.5-flash',
+  'gemini-2.5-pro',
+  'gemini-2.0-flash',
+  'gemini-1.5-flash',
+  'gemini-1.5-pro',
+]);
+
+const FALLBACK_GEMINI_MODELS = [
+  'gemini-flash-latest',
+  'gemini-3.5-flash-lite',
+  'gemini-3.8-flash',
+  'gemini-4-hydrogen',
+];
+
+export function normalizeGeminiModel(model?: string): string {
+  const m = (model || '').trim();
+  if (!m || DEPRECATED_GEMINI_MODELS.has(m)) {
+    return DEFAULT_GEMINI_MODEL;
+  }
+  return m;
+}
+
+function isModelUnavailableError(httpCode?: number, msg?: string, useWebSearch?: boolean): boolean {
+  if (httpCode === 404) return true;
+  const text = (msg || '').toLowerCase();
+  if (
+    text.includes('google_search') ||
+    text.includes('search grounding') ||
+    text.includes('grounding') ||
+    text.includes('tool use')
+  ) {
+    return false;
+  }
+  if (!useWebSearch && httpCode === 429 && text.includes('limit: 0')) {
+    return true;
+  }
+  return (
+    text.includes('not found') ||
+    text.includes('not available') ||
+    text.includes('no longer available') ||
+    text.includes('deprecated') ||
+    text.includes('not supported for generatecontent') ||
+    text.includes('invalid model')
+  );
+}
+
+async function discoverAvailableGeminiModel(apiKey: string, exclude: Set<string>): Promise<string | null> {
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    const models: any[] = Array.isArray(data?.models) ? data.models : [];
+    const usable = models
+      .filter(
+        (m) =>
+          typeof m?.name === 'string' &&
+          Array.isArray(m?.supportedGenerationMethods) &&
+          m.supportedGenerationMethods.includes('generateContent')
+      )
+      .map((m) => String(m.name).replace(/^models\//, ''))
+      .filter((name) => name.startsWith('gemini-') && !exclude.has(name));
+
+    const flashCandidate =
+      usable.find((n) => n.includes('flash') && !n.includes('tts') && !n.includes('image')) ||
+      usable.find((n) => n.includes('hydrogen')) ||
+      usable.find((n) => !n.includes('embedding') && !n.includes('tts') && !n.includes('image'));
+    return flashCandidate || null;
+  } catch {
+    return null;
+  }
+}
+
+async function callDirectGeminiWithFallback(params: {
+  apiKey: string;
+  preferredModel?: string;
+  parts: any[];
+  useWebSearch: boolean;
+}): Promise<{ text: string; groundingSources: GroundingSource[]; usedModel: string }> {
+  const primary = normalizeGeminiModel(params.preferredModel);
+  const candidates = Array.from(new Set([primary, ...FALLBACK_GEMINI_MODELS]));
+  const tried = new Set<string>();
+  let lastError: any = null;
+
+  const invokeModel = async (modelName: string) => {
+    tried.add(modelName);
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+      modelName
+    )}:generateContent?key=${encodeURIComponent(params.apiKey)}`;
+
+    const body: any = {
+      contents: [{ parts: params.parts }],
+      generationConfig: {
+        temperature: params.useWebSearch ? 0.1 : 0.2,
+      },
+    };
+    if (params.useWebSearch) {
+      body.tools = [{ google_search: {} }];
+    } else {
+      body.generationConfig.responseMimeType = 'application/json';
+    }
+
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+    if (!response.ok) {
+      const errBody = await response.text().catch(() => '');
+      const err: any = new Error(`Gemini APIエラー (${modelName} / HTTP ${response.status}): ${errBody.slice(0, 180)}`);
+      err.httpCode = response.status;
+      err.rawBody = errBody;
+      throw err;
+    }
+
+    const data = await response.json();
+    const candidateText = extractCandidateText(data);
+    if (!candidateText) {
+      throw new Error('Gemini APIから有効な応答が返されませんでした');
+    }
+    return {
+      text: candidateText,
+      groundingSources: extractGroundingSources(data),
+      usedModel: modelName,
+    };
+  };
+
+  for (const modelName of candidates) {
+    try {
+      return await invokeModel(modelName);
+    } catch (err: any) {
+      lastError = err;
+      if (isModelUnavailableError(err?.httpCode, err?.rawBody || err?.message, params.useWebSearch)) {
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  // 静的候補がすべて404/廃止だった場合、APIキーで利用可能なモデルを動的取得して再試行
+  const discovered = await discoverAvailableGeminiModel(params.apiKey, tried);
+  if (discovered) {
+    return await invokeModel(discovered);
+  }
+
+  throw lastError || new Error('利用可能なGeminiモデルが見つかりませんでした');
+}
+
 export async function estimateNutritionWithAI(params: {
   text?: string;
   imageBase64?: string;
@@ -275,7 +428,7 @@ export async function estimateNutritionWithAI(params: {
   const text = (params.text || '').trim();
   const imageBase64 = params.imageBase64;
   const imageMimeType = params.imageMimeType || 'image/jpeg';
-  const model = (params.model || 'gemini-2.5-flash').trim();
+  const model = normalizeGeminiModel(params.model);
   const localApiKey = (params.localApiKey || '').trim();
   const gasUrl = (params.gasUrl || '').trim();
 
@@ -298,34 +451,14 @@ export async function estimateNutritionWithAI(params: {
       });
     }
 
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-      model
-    )}:generateContent?key=${encodeURIComponent(localApiKey)}`;
-
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts }],
-        generationConfig: {
-          temperature: 0.2,
-          responseMimeType: 'application/json',
-        },
-      }),
+    const res = await callDirectGeminiWithFallback({
+      apiKey: localApiKey,
+      preferredModel: model,
+      parts,
+      useWebSearch: false,
     });
 
-    if (!response.ok) {
-      const errBody = await response.text().catch(() => '');
-      throw new Error(`Gemini APIエラー (${response.status}): ${errBody.slice(0, 180)}`);
-    }
-
-    const data = await response.json();
-    const candidateText = extractCandidateText(data);
-    if (!candidateText) {
-      throw new Error('Gemini APIから有効な推定結果が返されませんでした');
-    }
-
-    const items = normalizeAiItemsResponse(candidateText);
+    const items = normalizeAiItemsResponse(res.text);
     if (items.length === 0) {
       throw new Error('食品を認識できませんでした。テキスト補足を添えて再試行してください。');
     }
@@ -367,7 +500,7 @@ export async function searchWebNutritionWithAI(params: {
 }): Promise<WebNutritionSearchResult> {
   const brand = (params.storeOrBrand || '').trim();
   const productName = (params.productName || '').trim();
-  const model = (params.model || 'gemini-2.5-flash').trim();
+  const model = normalizeGeminiModel(params.model);
   const localApiKey = (params.localApiKey || '').trim();
   const gasUrl = (params.gasUrl || '').trim();
 
@@ -382,70 +515,42 @@ export async function searchWebNutritionWithAI(params: {
     .filter(Boolean)
     .join('\n');
 
-  const runDirect = async (useWebSearch: boolean) => {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-      model
-    )}:generateContent?key=${encodeURIComponent(localApiKey)}`;
-
-    const body: any = {
-      contents: [
-        {
-          parts: [
-            { text: WEB_NUTRITION_SEARCH_PROMPT },
-            { text: `検索対象:\n${queryText}` },
-          ],
-        },
-      ],
-      generationConfig: {
-        temperature: 0.1,
-      },
-    };
-
-    if (useWebSearch) {
-      body.tools = [{ google_search: {} }];
-    } else {
-      body.generationConfig.responseMimeType = 'application/json';
-    }
-
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-
-    if (!response.ok) {
-      const errBody = await response.text().catch(() => '');
-      const err: any = new Error(`Gemini APIエラー (${response.status}): ${errBody.slice(0, 180)}`);
-      err.httpCode = response.status;
-      throw err;
-    }
-
-    const data = await response.json();
-    const candidateText = extractCandidateText(data);
-    if (!candidateText) {
-      throw new Error('Gemini APIから有効な検索結果が返されませんでした');
-    }
-    const groundingSources = extractGroundingSources(data);
-    const items = normalizeAiItemsResponse(candidateText, brand, groundingSources);
-    if (items.length === 0) {
-      throw new Error('該当する商品の栄養情報が見つかりませんでした。商品名を具体的にして再試行してください。');
-    }
-    return { items, groundingSources };
-  };
+  const searchParts = [
+    { text: WEB_NUTRITION_SEARCH_PROMPT },
+    { text: `検索対象:\n${queryText}` },
+  ];
 
   if (localApiKey) {
     try {
-      const { items, groundingSources } = await runDirect(true);
+      const res = await callDirectGeminiWithFallback({
+        apiKey: localApiKey,
+        preferredModel: model,
+        parts: searchParts,
+        useWebSearch: true,
+      });
+      const items = normalizeAiItemsResponse(res.text, brand, res.groundingSources);
+      if (items.length === 0) {
+        throw new Error('該当する商品の栄養情報が見つかりませんでした。商品名を具体的にして再試行してください。');
+      }
       return {
         items,
         provider: 'local_key',
         usedWebSearch: true,
-        groundingSources,
+        groundingSources: res.groundingSources,
       };
     } catch (err: any) {
       // Google検索グラウンディング非対応・制限時のみ通常推定へ自動フォールバック
       if (err?.httpCode === 400 || err?.httpCode === 403 || err?.httpCode === 429) {
-        const { items } = await runDirect(false);
+        const res = await callDirectGeminiWithFallback({
+          apiKey: localApiKey,
+          preferredModel: model,
+          parts: searchParts,
+          useWebSearch: false,
+        });
+        const items = normalizeAiItemsResponse(res.text, brand, []);
+        if (items.length === 0) {
+          throw new Error('該当する商品の栄養情報が見つかりませんでした。商品名を具体的にして再試行してください。');
+        }
         return {
           items,
           provider: 'local_key',

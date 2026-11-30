@@ -67,7 +67,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
   allMealLogs,
   localGeminiApiKey,
   gasUrl,
-  geminiModel = 'gemini-2.5-flash',
+  geminiModel = 'gemini-flash-latest',
   onClose,
   onAddItems,
   onUpdateItem,

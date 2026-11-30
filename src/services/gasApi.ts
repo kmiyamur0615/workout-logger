@@ -419,7 +419,7 @@ export const GasApiService = {
       text: params.text || '',
       imageBase64: params.imageBase64 || '',
       imageMimeType: params.imageMimeType || 'image/jpeg',
-      model: params.model || 'gemini-2.5-flash',
+      model: params.model || 'gemini-flash-latest',
       prompt: params.prompt,
       useWebSearch: Boolean(params.useWebSearch),
     };

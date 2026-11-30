@@ -81,7 +81,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [cycleShortcut, setCycleShortcut] = useState(settings.cardioShortcuts?.cycle || 'CardioSync_Cycle');
   const [walkShortcut, setWalkShortcut] = useState(settings.cardioShortcuts?.walk || 'CardioSync_Walk');
   const [nutritionShortcutName, setNutritionShortcutName] = useState(settings.nutritionShortcutName || 'NutritionLoggerSync');
-  const [geminiModel, setGeminiModel] = useState(settings.geminiModel || 'gemini-2.5-flash');
+  const [geminiModel, setGeminiModel] = useState(settings.geminiModel || 'gemini-flash-latest');
   const [geminiApiKey, setGeminiApiKey] = useState(() => StorageService.getGeminiApiKey());
   const [showApiKey, setShowApiKey] = useState(false);
   const [hapticsEnabled, setHapticsEnabled] = useState(settings.hapticsEnabled ?? true);
@@ -92,6 +92,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       setGasUrl(settings.gasWebAppUrl);
     }
   }, [settings.gasWebAppUrl]);
+
+  React.useEffect(() => {
+    if (settings.geminiModel && settings.geminiModel !== geminiModel) {
+      setGeminiModel(settings.geminiModel);
+    }
+  }, [settings.geminiModel]);
 
   React.useEffect(() => {
     if (settings.profile?.heightCm) {
@@ -198,7 +204,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         walk: walkShortcut.trim() || 'CardioSync_Walk',
       },
       nutritionShortcutName: nutritionShortcutName.trim() || 'NutritionLoggerSync',
-      geminiModel: geminiModel.trim() || 'gemini-2.5-flash',
+      geminiModel: geminiModel.trim() || 'gemini-flash-latest',
       hapticsEnabled: hapticsEnabled,
     };
     StorageService.saveGeminiApiKey(geminiApiKey);
@@ -920,9 +926,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             onChange={(e) => setGeminiModel(e.target.value)}
             className="w-full bg-dark-800 border border-dark-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-violet-400 font-mono"
           >
-            <option value="gemini-2.5-flash">gemini-2.5-flash (高速・推奨)</option>
-            <option value="gemini-2.5-pro">gemini-2.5-pro (高精度)</option>
-            <option value="gemini-2.0-flash">gemini-2.0-flash</option>
+            <option value="gemini-flash-latest">gemini-flash-latest (最新Flash自動選択・推奨)</option>
+            <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (高速・軽量)</option>
+            <option value="gemini-3.8-flash">gemini-3.8-flash (バランス型)</option>
+            <option value="gemini-4-hydrogen">gemini-4-hydrogen (Gemini 4 Flash相当)</option>
           </select>
         </div>
       </div>
@@ -955,7 +962,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold text-slate-300">アプリバージョン</span>
           <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-brand-neon/15 text-brand-neon font-bold">
-            v1.9 (Web公式栄養検索・食品DB対応)
+            v1.9.1 (Gemini最新モデル自動切替対応)
           </span>
         </div>
         <p className="text-[10px] text-slate-400 leading-relaxed">

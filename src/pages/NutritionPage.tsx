@@ -320,7 +320,7 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
   cardioLogs,
   localGeminiApiKey,
   gasUrl,
-  geminiModel = 'gemini-2.5-flash',
+  geminiModel = 'gemini-flash-latest',
   nutritionShortcutName = 'NutritionLoggerSync',
   hapticsEnabled = true,
   onAddMealItems,
