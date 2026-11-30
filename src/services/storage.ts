@@ -27,6 +27,7 @@ import {
   INITIAL_NUTRITION_GOAL,
   INITIAL_FOOD_MASTERS
 } from '../mock/initialData';
+import { CHAIN_FOOD_CATALOG } from '../data/chainFoodCatalog';
 
 const KEYS = {
   BODY_PARTS: 'wl_body_parts',
@@ -283,6 +284,10 @@ export const StorageService = {
       )
     ) {
       s.geminiModel = INITIAL_SETTINGS.geminiModel;
+      changed = true;
+    }
+    if (s.autoImportStoreMenu === undefined) {
+      s.autoImportStoreMenu = true;
       changed = true;
     }
     // gasWebAppUrlが空、または旧デプロイURL（AKfycbxi...等）が残っている場合は最新デプロイURLに自動更新
@@ -1000,7 +1005,7 @@ export const StorageService = {
     return this.getMealLogs();
   },
 
-  // マイフード・定番セットマスタ
+  // マイフード・定番セットマスタ（ユーザー保存分：GAS同期対象）
   getFoodMasters(): FoodMasterItem[] {
     const stored = localStorage.getItem(KEYS.FOOD_MASTERS);
     if (stored === null) {
@@ -1011,6 +1016,37 @@ export const StorageService = {
     return list
       .filter(f => f && f.id && f.name)
       .sort((a, b) => (b.usageCount || 0) - (a.usageCount || 0));
+  },
+
+  // ユーザー保存分 ＋ 内蔵チェーン店カタログ（削除済みを除外・重複マージ）
+  getMergedFoodMasters(): FoodMasterItem[] {
+    const userFoods = this.getFoodMasters();
+    const deletedSet = new Set(this.getDeletedFoodIds());
+    const userIdSet = new Set(userFoods.map(f => f.id));
+    const normKey = (brand?: string, name?: string) =>
+      `${(brand || '').trim().replace(/[\s　]+/g, '').toLowerCase()}__${(name || '').trim().replace(/[\s　]+/g, '').toLowerCase()}`;
+    const userNameKeys = new Set(
+      userFoods.filter(f => !f.isMealSet).map(f => normKey(f.brand, f.name))
+    );
+
+    const catalogAdditions = CHAIN_FOOD_CATALOG.filter(
+      item =>
+        item &&
+        item.id &&
+        item.name &&
+        !deletedSet.has(item.id) &&
+        !userIdSet.has(item.id) &&
+        !userNameKeys.has(normKey(item.brand, item.name))
+    );
+
+    return [...userFoods, ...catalogAdditions].sort((a, b) => {
+      const usageDiff = (b.usageCount || 0) - (a.usageCount || 0);
+      if (usageDiff !== 0) return usageDiff;
+      const aIsCatalog = a.id.startsWith('preset-chain-') ? 1 : 0;
+      const bIsCatalog = b.id.startsWith('preset-chain-') ? 1 : 0;
+      if (aIsCatalog !== bIsCatalog) return aIsCatalog - bIsCatalog;
+      return 0;
+    });
   },
 
   saveFoodMasters(items: FoodMasterItem[]): void {
@@ -1024,15 +1060,80 @@ export const StorageService = {
   },
 
   upsertFoodMaster(item: FoodMasterItem): FoodMasterItem[] {
-    const stamped: FoodMasterItem = {
-      ...item,
-      updatedAt: item.updatedAt || new Date().toISOString(),
-    };
-    const existing = this.getFoodMasters();
-    const idx = existing.findIndex(f => f.id === stamped.id);
-    const next = idx >= 0 ? existing.map(f => (f.id === stamped.id ? stamped : f)) : [stamped, ...existing];
+    return this.upsertFoodMastersBatch([item]);
+  },
+
+  upsertFoodMastersBatch(items: FoodMasterItem[]): FoodMasterItem[] {
+    if (!Array.isArray(items) || items.length === 0) {
+      return this.getFoodMasters();
+    }
+    const nowIso = new Date().toISOString();
+    const normKey = (brand?: string, name?: string) =>
+      `${(brand || '').trim().replace(/[\s　]+/g, '').toLowerCase()}__${(name || '').trim().replace(/[\s　]+/g, '').toLowerCase()}`;
+
+    const existing = [...this.getFoodMasters()];
+    const byId = new Map<string, number>();
+    const byBrandName = new Map<string, number>();
+    existing.forEach((f, idx) => {
+      byId.set(f.id, idx);
+      if (!f.isMealSet) {
+        byBrandName.set(normKey(f.brand, f.name), idx);
+      }
+    });
+
+    const clearedDeletedIds: string[] = [];
+    const additions: FoodMasterItem[] = [];
+    const addById = new Map<string, number>();
+    const addByBrandName = new Map<string, number>();
+
+    items.forEach(raw => {
+      if (!raw || !raw.id || !raw.name) return;
+      const stamped: FoodMasterItem = {
+        ...raw,
+        updatedAt: raw.updatedAt || nowIso,
+      };
+      clearedDeletedIds.push(stamped.id);
+
+      const key = !stamped.isMealSet ? normKey(stamped.brand, stamped.name) : '';
+      const matchExisting =
+        byId.get(stamped.id) ?? (key ? byBrandName.get(key) : undefined);
+
+      if (matchExisting !== undefined) {
+        const prev = existing[matchExisting];
+        existing[matchExisting] = {
+          ...prev,
+          ...stamped,
+          id: prev.id,
+          usageCount: Math.max(prev.usageCount || 0, stamped.usageCount || 0),
+        };
+        return;
+      }
+
+      const matchAdded =
+        addById.get(stamped.id) ?? (key ? addByBrandName.get(key) : undefined);
+      if (matchAdded !== undefined) {
+        const prev = additions[matchAdded];
+        additions[matchAdded] = {
+          ...prev,
+          ...stamped,
+          id: prev.id,
+          usageCount: Math.max(prev.usageCount || 0, stamped.usageCount || 0),
+        };
+      } else {
+        const newIdx = additions.length;
+        additions.push(stamped);
+        addById.set(stamped.id, newIdx);
+        if (key) {
+          addByBrandName.set(key, newIdx);
+        }
+      }
+    });
+
+    const next = [...additions, ...existing];
     this.saveFoodMasters(next);
-    this.removeDeletedFoodIds([stamped.id]);
+    if (clearedDeletedIds.length > 0) {
+      this.removeDeletedFoodIds(clearedDeletedIds);
+    }
     return this.getFoodMasters();
   },
 
@@ -1058,11 +1159,26 @@ export const StorageService = {
 
   recordFoodMasterUsage(id: string): FoodMasterItem[] {
     const nowIso = new Date().toISOString();
-    const updated = this.getFoodMasters().map(f =>
-      f.id === id ? { ...f, usageCount: (f.usageCount || 0) + 1, lastUsedAt: nowIso, updatedAt: nowIso } : f
-    );
-    this.saveFoodMasters(updated);
-    return this.getFoodMasters();
+    const existing = this.getFoodMasters();
+    const found = existing.some(f => f.id === id);
+    if (found) {
+      const updated = existing.map(f =>
+        f.id === id ? { ...f, usageCount: (f.usageCount || 0) + 1, lastUsedAt: nowIso, updatedAt: nowIso } : f
+      );
+      this.saveFoodMasters(updated);
+      return this.getFoodMasters();
+    }
+    // 内蔵チェーン店カタログの品目が使われた場合、使用回数付きでユーザーDBへ昇格保存する
+    const presetItem = CHAIN_FOOD_CATALOG.find(f => f.id === id);
+    if (presetItem) {
+      return this.upsertFoodMaster({
+        ...presetItem,
+        usageCount: 1,
+        lastUsedAt: nowIso,
+        updatedAt: nowIso,
+      });
+    }
+    return existing;
   },
 
   // 減量・栄養目標設定

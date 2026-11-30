@@ -267,6 +267,7 @@ export interface AppSettings {
   cardioShortcuts?: CardioShortcutsConfig;
   nutritionShortcutName?: string;
   geminiModel?: string;
+  autoImportStoreMenu?: boolean; // 初回Web検索した店名の定番メニューを裏側で自動DB追加するか
   weightUnit: 'kg' | 'lb';
   hapticsEnabled: boolean;
   autoSyncGAS: boolean;

@@ -82,6 +82,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [walkShortcut, setWalkShortcut] = useState(settings.cardioShortcuts?.walk || 'CardioSync_Walk');
   const [nutritionShortcutName, setNutritionShortcutName] = useState(settings.nutritionShortcutName || 'NutritionLoggerSync');
   const [geminiModel, setGeminiModel] = useState(settings.geminiModel || 'gemini-flash-latest');
+  const [autoImportStoreMenu, setAutoImportStoreMenu] = useState(settings.autoImportStoreMenu !== false);
   const [geminiApiKey, setGeminiApiKey] = useState(() => StorageService.getGeminiApiKey());
   const [showApiKey, setShowApiKey] = useState(false);
   const [hapticsEnabled, setHapticsEnabled] = useState(settings.hapticsEnabled ?? true);
@@ -98,6 +99,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       setGeminiModel(settings.geminiModel);
     }
   }, [settings.geminiModel]);
+
+  React.useEffect(() => {
+    setAutoImportStoreMenu(settings.autoImportStoreMenu !== false);
+  }, [settings.autoImportStoreMenu]);
 
   React.useEffect(() => {
     if (settings.profile?.heightCm) {
@@ -205,6 +210,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       },
       nutritionShortcutName: nutritionShortcutName.trim() || 'NutritionLoggerSync',
       geminiModel: geminiModel.trim() || 'gemini-flash-latest',
+      autoImportStoreMenu,
       hapticsEnabled: hapticsEnabled,
     };
     StorageService.saveGeminiApiKey(geminiApiKey);
@@ -933,6 +939,28 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             <option value="gemini-4-hydrogen">gemini-4-hydrogen (Gemini 4 Flash相当)</option>
           </select>
         </div>
+
+        <div className="flex items-center justify-between p-3 rounded-2xl bg-dark-900/70 border border-dark-800">
+          <div className="pr-2">
+            <div className="text-xs font-bold text-white">初回検索した店名の定番メニューを自動DB追加</div>
+            <div className="text-[10px] text-slate-400">
+              DB未登録の店名をWeb検索した際、裏側でその店の定番15〜20品も食品DBへ自動登録します
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setAutoImportStoreMenu(!autoImportStoreMenu)}
+            className={`w-11 h-6 rounded-full transition-colors relative flex items-center p-0.5 shrink-0 ${
+              autoImportStoreMenu ? 'bg-sky-500' : 'bg-dark-700'
+            }`}
+          >
+            <span
+              className={`block w-5 h-5 rounded-full bg-dark-950 transition-transform ${
+                autoImportStoreMenu ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
       </div>
 
       {/* 設定保存ボタン */}
@@ -963,7 +991,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold text-slate-300">アプリバージョン</span>
           <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-brand-neon/15 text-brand-neon font-bold">
-            v1.9.2 (高負荷時モデル自動切替対応)
+            v2.0 (27チェーンDB・自動一括追加・URL/PDF取込)
           </span>
         </div>
         <p className="text-[10px] text-slate-400 leading-relaxed">

@@ -15,6 +15,8 @@ import {
   AlertTriangle,
   Flame,
   BookmarkPlus,
+  RefreshCw,
+  X,
 } from 'lucide-react';
 import {
   ActivityLevel,
@@ -51,6 +53,13 @@ type SubTab = 'log' | 'trends' | 'goal';
 type TrendAggMode = 'daily' | 'weekly' | 'monthly';
 type TrendPeriod = '14d' | '1m' | '3m';
 
+export interface AutoImportToastState {
+  status: 'loading' | 'done' | 'error';
+  brand: string;
+  count?: number;
+  message: string;
+}
+
 interface NutritionPageProps {
   mealLogs: MealLogItem[];
   foodMasters: FoodMasterItem[];
@@ -62,6 +71,10 @@ interface NutritionPageProps {
   localGeminiApiKey: string;
   gasUrl: string;
   geminiModel?: string;
+  autoImportStoreMenu?: boolean;
+  autoImportToast?: AutoImportToastState | null;
+  onDismissAutoImportToast?: () => void;
+  onToggleAutoImportStoreMenu?: (enabled: boolean) => void;
   nutritionShortcutName?: string;
   hapticsEnabled?: boolean;
   onAddMealItems: (items: MealLogItem[]) => void;
@@ -69,6 +82,8 @@ interface NutritionPageProps {
   onDeleteMealItem: (itemId: string) => void;
   onMarkMealHealthSynced: (itemIds: string[]) => void;
   onUpsertFoodMaster: (item: FoodMasterItem) => void;
+  onUpsertFoodMastersBatch: (items: FoodMasterItem[]) => void;
+  onTriggerAutoImportStore: (brand: string) => void;
   onDeleteFoodMaster: (id: string) => void;
   onRecordFoodMasterUsage: (id: string) => void;
   onSaveNutritionGoal: (goal: NutritionGoalConfig) => void;
@@ -321,6 +336,10 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
   localGeminiApiKey,
   gasUrl,
   geminiModel = 'gemini-flash-latest',
+  autoImportStoreMenu = true,
+  autoImportToast = null,
+  onDismissAutoImportToast,
+  onToggleAutoImportStoreMenu,
   nutritionShortcutName = 'NutritionLoggerSync',
   hapticsEnabled = true,
   onAddMealItems,
@@ -328,6 +347,8 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
   onDeleteMealItem,
   onMarkMealHealthSynced,
   onUpsertFoodMaster,
+  onUpsertFoodMastersBatch,
+  onTriggerAutoImportStore,
   onDeleteFoodMaster,
   onRecordFoodMasterUsage,
   onSaveNutritionGoal,
@@ -644,6 +665,40 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
           </button>
         </div>
       </div>
+
+      {/* 案1: 初回検索店名のバックグラウンド自動DB登録トースト */}
+      {autoImportToast && (
+        <div
+          className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-2xl border text-[11px] font-semibold animate-in fade-in duration-150 ${
+            autoImportToast.status === 'loading'
+              ? 'bg-sky-500/15 border-sky-500/40 text-sky-200'
+              : autoImportToast.status === 'done'
+              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
+              : 'bg-amber-500/15 border-amber-500/40 text-amber-200'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            {autoImportToast.status === 'loading' ? (
+              <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0 text-sky-300" />
+            ) : autoImportToast.status === 'done' ? (
+              <Check className="w-3.5 h-3.5 shrink-0 text-emerald-300" />
+            ) : (
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-300" />
+            )}
+            <span className="truncate">{autoImportToast.message}</span>
+          </div>
+          {onDismissAutoImportToast && (
+            <button
+              type="button"
+              onClick={onDismissAutoImportToast}
+              className="p-0.5 text-slate-400 hover:text-white shrink-0"
+              aria-label="通知を閉じる"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      )}
 
       {/* ===========================
           1. 今日の食事ログ & 差分サマリー
@@ -1769,10 +1824,14 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
           localGeminiApiKey={localGeminiApiKey}
           gasUrl={gasUrl}
           geminiModel={geminiModel}
+          autoImportStoreMenu={autoImportStoreMenu}
+          onToggleAutoImportStoreMenu={onToggleAutoImportStoreMenu}
           onClose={() => setModalState((prev) => ({ ...prev, isOpen: false, editingItem: null }))}
           onAddItems={onAddMealItems}
           onUpdateItem={onUpdateMealItem}
           onUpsertFoodMaster={onUpsertFoodMaster}
+          onUpsertFoodMastersBatch={onUpsertFoodMastersBatch}
+          onTriggerAutoImportStore={onTriggerAutoImportStore}
           onDeleteFoodMaster={onDeleteFoodMaster}
           onRecordFoodMasterUsage={onRecordFoodMasterUsage}
         />

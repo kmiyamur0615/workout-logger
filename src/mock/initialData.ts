@@ -120,6 +120,7 @@ export const INITIAL_SETTINGS: AppSettings = {
   },
   nutritionShortcutName: 'NutritionLoggerSync',
   geminiModel: 'gemini-flash-latest',
+  autoImportStoreMenu: true,
   weightUnit: 'kg',
   hapticsEnabled: true,
   autoSyncGAS: true,

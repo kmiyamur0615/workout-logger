@@ -1,14 +1,15 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Header } from './components/Header';
 import { Navigation, TabType } from './components/Navigation';
 import { BodyMetricsPage } from './pages/BodyMetricsPage';
-import { NutritionPage } from './pages/NutritionPage';
+import { NutritionPage, AutoImportToastState } from './pages/NutritionPage';
 import { WorkoutPage } from './pages/WorkoutPage';
 import { CardioPage } from './pages/CardioPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { StorageService, normalizeSessionId } from './services/storage';
 import { GasApiService } from './services/gasApi';
+import { fetchStoreMenuBulkWithAI } from './services/nutritionAi';
 import { 
   WorkoutSession, 
   WorkoutExercise, 
@@ -51,6 +52,9 @@ export function App() {
   );
   const [settings, setSettings] = useState<AppSettings>(StorageService.getSettings());
   const [isSyncing, setIsSyncing] = useState(false);
+  const [autoImportToast, setAutoImportToast] = useState<AutoImportToastState | null>(null);
+  const autoImportedBrandsRef = useRef<Set<string>>(new Set());
+  const autoImportTimerRef = useRef<number | null>(null);
 
   // スプレッドシート同期（silent=true の場合はアラートを出さずにバックグラウンド同期）
   const handleSyncGAS = async (options?: { silent?: boolean }) => {
@@ -507,7 +511,7 @@ export function App() {
           });
           mergedFoods = Array.from(foodMap.values()).sort((a, b) => (b.usageCount || 0) - (a.usageCount || 0));
           StorageService.saveFoodMasters(mergedFoods);
-          setFoodMasters(mergedFoods);
+          setFoodMasters(StorageService.getMergedFoodMasters());
         } else if (localFoods.length > 0) {
           shouldUploadFoods = true;
         }
@@ -602,7 +606,12 @@ export function App() {
             GasApiService.syncFoodMasters(gasUrl, mergedFoods)
               .then(ok => {
                 if (ok && deletedFoodIdSet.size > 0) {
-                  StorageService.removeDeletedFoodIds(Array.from(deletedFoodIdSet));
+                  const nonPresetDeleted = Array.from(deletedFoodIdSet).filter(
+                    id => !id.startsWith('preset-chain-')
+                  );
+                  if (nonPresetDeleted.length > 0) {
+                    StorageService.removeDeletedFoodIds(nonPresetDeleted);
+                  }
                 }
               })
               .catch(e => console.error('マイフードのGAS同期失敗:', e))
@@ -686,7 +695,7 @@ export function App() {
     setCardioTypes(StorageService.getCardioTypes());
     setCardioLogs(StorageService.getCardioLogs());
     setMealLogs(StorageService.getMealLogs());
-    setFoodMasters(StorageService.getFoodMasters());
+    setFoodMasters(StorageService.getMergedFoodMasters());
     setNutritionGoal(StorageService.getNutritionGoal());
     setActiveSession(StorageService.getOrCreateTodaySession());
 
@@ -967,32 +976,174 @@ export function App() {
 
   // マイフード・定番セット操作
   const handleUpsertFoodMaster = (item: FoodMasterItem) => {
-    const updated = StorageService.upsertFoodMaster(item);
-    setFoodMasters(updated);
+    const updatedUserFoods = StorageService.upsertFoodMaster(item);
+    setFoodMasters(StorageService.getMergedFoodMasters());
     const gasUrl = StorageService.getSettings().gasWebAppUrl;
     if (gasUrl) {
-      GasApiService.syncFoodMasters(gasUrl, updated).catch(err =>
+      GasApiService.syncFoodMasters(gasUrl, updatedUserFoods).catch(err =>
         console.error('GASへのマイフード同期に失敗:', err)
       );
     }
   };
 
-  const handleDeleteFoodMaster = (id: string) => {
-    const updated = StorageService.deleteFoodMaster(id);
-    setFoodMasters(updated);
+  const handleUpsertFoodMastersBatch = (items: FoodMasterItem[]) => {
+    if (!items || items.length === 0) return;
+    const updatedUserFoods = StorageService.upsertFoodMastersBatch(items);
+    setFoodMasters(StorageService.getMergedFoodMasters());
     const gasUrl = StorageService.getSettings().gasWebAppUrl;
     if (gasUrl) {
-      GasApiService.syncFoodMasters(gasUrl, updated)
+      GasApiService.syncFoodMasters(gasUrl, updatedUserFoods).catch(err =>
+        console.error('GASへのマイフード一括同期に失敗:', err)
+      );
+    }
+  };
+
+  const handleDeleteFoodMaster = (id: string) => {
+    const updatedUserFoods = StorageService.deleteFoodMaster(id);
+    setFoodMasters(StorageService.getMergedFoodMasters());
+    const gasUrl = StorageService.getSettings().gasWebAppUrl;
+    if (gasUrl) {
+      GasApiService.syncFoodMasters(gasUrl, updatedUserFoods)
         .then(ok => {
-          if (ok) StorageService.removeDeletedFoodIds([id]);
+          if (ok && !id.startsWith('preset-chain-')) {
+            StorageService.removeDeletedFoodIds([id]);
+          }
         })
         .catch(err => console.error('GASへのマイフード削除同期に失敗:', err));
     }
   };
 
   const handleRecordFoodMasterUsage = (id: string) => {
-    const updated = StorageService.recordFoodMasterUsage(id);
-    setFoodMasters(updated);
+    const updatedUserFoods = StorageService.recordFoodMasterUsage(id);
+    setFoodMasters(StorageService.getMergedFoodMasters());
+    const gasUrl = StorageService.getSettings().gasWebAppUrl;
+    if (gasUrl) {
+      GasApiService.syncFoodMasters(gasUrl, updatedUserFoods).catch(err =>
+        console.error('GASへのマイフード使用回数同期に失敗:', err)
+      );
+    }
+  };
+
+  // 案1: 初回Web検索された店名の定番メニューを裏側で自動一括取得してDB登録
+  const handleToggleAutoImportStoreMenu = (enabled: boolean) => {
+    const updatedSettings: AppSettings = {
+      ...StorageService.getSettings(),
+      autoImportStoreMenu: enabled,
+    };
+    StorageService.saveSettings(updatedSettings);
+    setSettings(updatedSettings);
+  };
+
+  const handleTriggerAutoImportStore = (rawBrand: string) => {
+    const brand = rawBrand.trim();
+    if (!brand || brand.length < 2) return;
+    const currentSettings = StorageService.getSettings();
+    if (currentSettings.autoImportStoreMenu === false) return;
+
+    const norm = (s?: string) => (s || '').trim().replace(/[\s　]+/g, '').toLowerCase();
+    const normBrand = norm(brand);
+    if (autoImportedBrandsRef.current.has(normBrand)) return;
+
+    // すでに食品DB（内蔵カタログ含む）に同一店名が3品以上登録済みなら再取得しない
+    const mergedNow = StorageService.getMergedFoodMasters();
+    const existingBrandCount = mergedNow.filter(
+      f => !f.isMealSet && norm(f.brand) === normBrand
+    ).length;
+    if (existingBrandCount >= 3) {
+      autoImportedBrandsRef.current.add(normBrand);
+      return;
+    }
+
+    const apiKey = StorageService.getGeminiApiKey();
+    const gasUrl = currentSettings.gasWebAppUrl;
+    if (!apiKey && !gasUrl) return;
+
+    autoImportedBrandsRef.current.add(normBrand);
+    if (autoImportTimerRef.current) {
+      window.clearTimeout(autoImportTimerRef.current);
+      autoImportTimerRef.current = null;
+    }
+    setAutoImportToast({
+      status: 'loading',
+      brand,
+      message: `「${brand}」の定番メニューを裏側で食品DBへ自動取得中...`,
+    });
+
+    fetchStoreMenuBulkWithAI({
+      storeOrBrand: brand,
+      localApiKey: apiKey,
+      gasUrl,
+      model: currentSettings.geminiModel,
+    })
+      .then(res => {
+        const now = Date.now();
+        const nowIso = new Date().toISOString();
+        const existingMerged = StorageService.getMergedFoodMasters();
+        const existingKeys = new Set(
+          existingMerged
+            .filter(f => !f.isMealSet)
+            .map(f => `${norm(f.brand)}__${norm(f.name)}`)
+        );
+
+        const toSave: FoodMasterItem[] = [];
+        res.items.forEach((it, idx) => {
+          const cleanBrand = (it.brand || brand).trim();
+          const cleanName = (it.name || '').trim();
+          if (!cleanName) return;
+          const k = `${norm(cleanBrand)}__${norm(cleanName)}`;
+          if (existingKeys.has(k)) return;
+          existingKeys.add(k);
+          toSave.push({
+            id: `food-auto-${now}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+            name: cleanName,
+            brand: cleanBrand,
+            amountLabel: it.amountLabel,
+            sourceUrl: it.sourceUrl || res.groundingSources[0]?.uri,
+            sourceTitle: it.sourceTitle || res.groundingSources[0]?.title,
+            isWebVerified: res.usedWebSearch,
+            calories: Math.round(it.calories),
+            proteinG: it.proteinG,
+            fatG: it.fatG,
+            carbsG: it.carbsG,
+            saltG: it.saltG,
+            fiberG: it.fiberG,
+            usageCount: 0,
+            updatedAt: nowIso,
+          });
+        });
+
+        if (toSave.length > 0) {
+          handleUpsertFoodMastersBatch(toSave);
+          setAutoImportToast({
+            status: 'done',
+            brand,
+            count: toSave.length,
+            message: `「${brand}」の定番メニュー ${toSave.length} 品を食品DBに自動追加しました`,
+          });
+        } else {
+          setAutoImportToast({
+            status: 'done',
+            brand,
+            count: 0,
+            message: `「${brand}」のメニューはすでに食品DBに登録済みです`,
+          });
+        }
+        autoImportTimerRef.current = window.setTimeout(() => {
+          setAutoImportToast(null);
+        }, 6500);
+      })
+      .catch(err => {
+        console.warn('店舗メニュー自動取得に失敗:', err);
+        autoImportedBrandsRef.current.delete(normBrand);
+        setAutoImportToast({
+          status: 'error',
+          brand,
+          message: `「${brand}」の定番メニュー自動取得をスキップしました（手動の一括取込から再試行できます）`,
+        });
+        autoImportTimerRef.current = window.setTimeout(() => {
+          setAutoImportToast(null);
+        }, 5500);
+      });
   };
 
   // 減量・栄養目標保存
@@ -1055,6 +1206,10 @@ export function App() {
             localGeminiApiKey={localGeminiApiKey}
             gasUrl={settings.gasWebAppUrl}
             geminiModel={settings.geminiModel}
+            autoImportStoreMenu={settings.autoImportStoreMenu !== false}
+            autoImportToast={autoImportToast}
+            onDismissAutoImportToast={() => setAutoImportToast(null)}
+            onToggleAutoImportStoreMenu={handleToggleAutoImportStoreMenu}
             nutritionShortcutName={settings.nutritionShortcutName || 'NutritionLoggerSync'}
             hapticsEnabled={settings.hapticsEnabled}
             onAddMealItems={handleAddMealItems}
@@ -1062,6 +1217,8 @@ export function App() {
             onDeleteMealItem={handleDeleteMealItem}
             onMarkMealHealthSynced={handleMarkMealHealthSynced}
             onUpsertFoodMaster={handleUpsertFoodMaster}
+            onUpsertFoodMastersBatch={handleUpsertFoodMastersBatch}
+            onTriggerAutoImportStore={handleTriggerAutoImportStore}
             onDeleteFoodMaster={handleDeleteFoodMaster}
             onRecordFoodMasterUsage={handleRecordFoodMasterUsage}
             onSaveNutritionGoal={handleSaveNutritionGoal}
@@ -1147,7 +1304,7 @@ export function App() {
           setSettings(StorageService.getSettings());
           setBodyMetrics(StorageService.getBodyMetrics());
           setMealLogs(StorageService.getMealLogs());
-          setFoodMasters(StorageService.getFoodMasters());
+          setFoodMasters(StorageService.getMergedFoodMasters());
           setNutritionGoal(StorageService.getNutritionGoal());
           setLocalGeminiApiKey(StorageService.getGeminiApiKey());
           setCurrentTab(tab);

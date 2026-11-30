@@ -1378,15 +1378,6 @@ function doPost(e) {
         })).setMimeType(ContentService.MimeType.JSON);
       }
 
-      const DEPRECATED_MODELS = {
-        'gemini-2.5-flash': true,
-        'gemini-2.5-pro': true,
-        'gemini-2.0-flash': true,
-        'gemini-1.5-flash': true,
-        'gemini-1.5-pro': true
-      };
-      const rawModel = String(data.model || '').trim();
-      const primaryModel = (!rawModel || DEPRECATED_MODELS[rawModel]) ? 'gemini-flash-latest' : rawModel;
       const useWebSearch = Boolean(data.useWebSearch);
       const parts = [{ text: String(data.prompt || '') }];
       if (data.text) {
@@ -1401,253 +1392,128 @@ function doPost(e) {
         });
       }
 
-      const geminiBody = {
-        contents: [{ parts: parts }],
-        generationConfig: {
-          temperature: useWebSearch ? 0.1 : 0.2
+      const out = runGeminiRequestGAS(apiKey, data.model, parts, useWebSearch, Number(data.maxOutputTokens) || 0);
+      return ContentService.createTextOutput(JSON.stringify(out))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    // 公式栄養成分ページ URL / PDF / 表テキストからの一括取り込み (案3)
+    if (data.action === 'IMPORT_NUTRITION_BULK') {
+      const apiKey = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY');
+      if (!apiKey) {
+        return ContentService.createTextOutput(JSON.stringify({
+          status: 'error',
+          message: 'GASのスクリプトプロパティに GEMINI_API_KEY が設定されていません。設定画面にローカルAPIキーを入力するか、GASへ登録してください。'
+        })).setMimeType(ContentService.MimeType.JSON);
+      }
+
+      const url = String(data.url || '').trim();
+      const brand = String(data.brand || '').trim();
+      const categoryHint = String(data.categoryHint || '').trim();
+      const rawText = String(data.rawText || '').trim();
+      const fileBase64 = String(data.fileBase64 || '').trim();
+      const fileMimeType = String(data.fileMimeType || 'application/pdf').trim();
+      const prompt = String(data.prompt || '').trim();
+
+      const parts = [{ text: prompt }];
+      const metaLines = [];
+      if (brand) metaLines.push('対象店舗・ブランド: ' + brand);
+      if (categoryHint) metaLines.push('対象カテゴリ・絞り込み: ' + categoryHint);
+      if (url) metaLines.push('参照URL: ' + url);
+      if (metaLines.length > 0) {
+        parts.push({ text: metaLines.join('\n') });
+      }
+
+      let useWebSearch = false;
+      let fetchMode = 'text';
+      let directFetched = false;
+
+      if (fileBase64) {
+        parts.push({
+          inline_data: {
+            mime_type: fileMimeType,
+            data: fileBase64
+          }
+        });
+        fetchMode = 'file';
+        directFetched = true;
+      } else if (rawText) {
+        parts.push({ text: '栄養成分表テキスト:\n' + rawText.slice(0, 90000) });
+        fetchMode = 'text';
+        directFetched = true;
+      } else if (url) {
+        if (!/^https?:\/\//i.test(url)) {
+          return ContentService.createTextOutput(JSON.stringify({
+            status: 'error',
+            message: 'URLは http:// または https:// で始まる形式で指定してください'
+          })).setMimeType(ContentService.MimeType.JSON);
         }
-      };
-      if (useWebSearch) {
-        geminiBody.tools = [{ google_search: {} }];
-      } else {
-        geminiBody.generationConfig.responseMimeType = 'application/json';
-      }
-
-      function isToolSpecificGAS(httpCode, bodyStr) {
-        if (!useWebSearch) return false;
-        const lower = String(bodyStr || '').toLowerCase();
-        if (
-          lower.indexOf('google_search') >= 0 ||
-          lower.indexOf('search grounding') >= 0 ||
-          lower.indexOf('grounding') >= 0 ||
-          lower.indexOf('tool use') >= 0 ||
-          lower.indexOf('tools is not supported') >= 0
-        ) {
-          return true;
-        }
-        return httpCode === 400 && lower.indexOf('tool') >= 0;
-      }
-
-      function isModelOverloadedGAS(httpCode, bodyStr) {
-        if (isToolSpecificGAS(httpCode, bodyStr)) return false;
-        if (httpCode === 503 || httpCode === 500 || httpCode === 502 || httpCode === 504) return true;
-        const lower = String(bodyStr || '').toLowerCase();
-        return (
-          lower.indexOf('high demand') >= 0 ||
-          lower.indexOf('overloaded') >= 0 ||
-          lower.indexOf('temporarily unavailable') >= 0 ||
-          lower.indexOf('service unavailable') >= 0 ||
-          lower.indexOf('try again later') >= 0 ||
-          (httpCode === 429 && lower.indexOf('limit: 0') < 0)
-        );
-      }
-
-      function isModelUnavailableGAS(httpCode, bodyStr) {
-        if (httpCode === 404) return true;
-        if (isToolSpecificGAS(httpCode, bodyStr)) return false;
-        const lower = String(bodyStr || '').toLowerCase();
-        if (!useWebSearch && httpCode === 429 && lower.indexOf('limit: 0') >= 0) {
-          return true;
-        }
-        return (
-          lower.indexOf('not found') >= 0 ||
-          lower.indexOf('not available') >= 0 ||
-          lower.indexOf('no longer available') >= 0 ||
-          lower.indexOf('deprecated') >= 0 ||
-          lower.indexOf('not supported for generatecontent') >= 0 ||
-          lower.indexOf('invalid model') >= 0
-        );
-      }
-
-      function discoverFallbackModelsGAS(triedMap, limit) {
-        const excludedKw = [
-          'embedding', 'tts', 'image', 'audio', 'veo', 'imagen',
-          'robotics', 'computer-use', 'learnlm', 'gemma', 'live', 'aqa'
-        ];
         try {
-          const listRes = UrlFetchApp.fetch(
-            'https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(apiKey),
-            { method: 'get', muteHttpExceptions: true }
-          );
-          if (listRes.getResponseCode() !== 200) return [];
-          const listJson = JSON.parse(listRes.getContentText());
-          const models = Array.isArray(listJson.models) ? listJson.models : [];
-          const usable = [];
-          for (let i = 0; i < models.length; i++) {
-            const m = models[i];
-            if (!m || !m.name || !Array.isArray(m.supportedGenerationMethods)) continue;
-            if (m.supportedGenerationMethods.indexOf('generateContent') < 0) continue;
-            const shortName = String(m.name).replace(/^models\//, '');
-            if (shortName.indexOf('gemini-') !== 0 || triedMap[shortName] || DEPRECATED_MODELS[shortName]) {
-              continue;
+          const fetchRes = UrlFetchApp.fetch(url, {
+            method: 'get',
+            muteHttpExceptions: true,
+            followRedirects: true,
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0 Safari/537.36',
+              'Accept': 'application/pdf,text/html,application/xhtml+xml,*/*;q=0.8'
             }
-            let skip = false;
-            for (let k = 0; k < excludedKw.length; k++) {
-              if (shortName.indexOf(excludedKw[k]) >= 0) {
-                skip = true;
-                break;
+          });
+          const fCode = fetchRes.getResponseCode();
+          if (fCode >= 200 && fCode < 300) {
+            const headers = fetchRes.getAllHeaders ? fetchRes.getAllHeaders() : fetchRes.getHeaders();
+            const cType = String(headers['Content-Type'] || headers['content-type'] || '').toLowerCase();
+            const isPdf = cType.indexOf('application/pdf') >= 0 || /\.pdf(\?|$)/i.test(url);
+            if (isPdf) {
+              const bytes = fetchRes.getBlob().getBytes();
+              if (bytes && bytes.length > 0 && bytes.length <= 15 * 1024 * 1024) {
+                parts.push({
+                  inline_data: {
+                    mime_type: 'application/pdf',
+                    data: Utilities.base64Encode(bytes)
+                  }
+                });
+                fetchMode = 'pdf_url';
+                directFetched = true;
+              }
+            } else {
+              const html = fetchRes.getContentText('UTF-8');
+              const cleaned = htmlToCompactTextGAS(html);
+              if (cleaned.length >= 200) {
+                parts.push({ text: '取得した公式ページの本文・表データ:\n' + cleaned.slice(0, 85000) });
+                fetchMode = 'html_url';
+                directFetched = true;
               }
             }
-            if (!skip) {
-              usable.push(shortName);
-            }
           }
-          function scoreModel(name) {
-            if (name.indexOf('flash-lite') >= 0) return 300;
-            if (name.indexOf('flash') >= 0) return 200;
-            if (name.indexOf('hydrogen') >= 0) return 150;
-            return 100;
-          }
-          usable.sort(function(a, b) {
-            const diff = scoreModel(b) - scoreModel(a);
-            if (diff !== 0) return diff;
-            return a < b ? 1 : (a > b ? -1 : 0);
-          });
-          return usable.slice(0, limit || 4);
-        } catch (_) {
-          return [];
+        } catch (fetchErr) {
+          Logger.log('URL直接取得スキップ (Web検索へフォールバック): ' + fetchErr);
         }
-      }
 
-      const candidateModels = [
-        primaryModel,
-        'gemini-flash-latest',
-        'gemini-flash-lite-latest',
-        'gemini-3.5-flash-lite',
-        'gemini-3.8-flash',
-        'gemini-3.6-flash',
-        'gemini-3.1-flash-lite',
-        'gemini-4-hydrogen'
-      ];
-      const triedModels = {};
-      const overloadedModels = [];
-      let code = 0;
-      let bodyText = '';
-      let usedModel = primaryModel;
-      let succeeded = false;
-      let stoppedOnNonFallbackError = false;
-
-      function tryCandidateListGAS(list) {
-        for (let idx = 0; idx < list.length; idx++) {
-          const mName = list[idx];
-          if (!mName || triedModels[mName]) continue;
-          triedModels[mName] = true;
-          usedModel = mName;
-          const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(mName) + ':generateContent?key=' + encodeURIComponent(apiKey);
-          const res = UrlFetchApp.fetch(endpoint, {
-            method: 'post',
-            contentType: 'application/json',
-            muteHttpExceptions: true,
-            payload: JSON.stringify(geminiBody)
-          });
-          code = res.getResponseCode();
-          bodyText = res.getContentText();
-          if (code >= 200 && code < 300) {
-            succeeded = true;
-            return;
-          }
-          if (isToolSpecificGAS(code, bodyText)) {
-            stoppedOnNonFallbackError = true;
-            return;
-          }
-          if (isModelOverloadedGAS(code, bodyText)) {
-            if (overloadedModels.indexOf(mName) < 0) {
-              overloadedModels.push(mName);
-            }
-            continue;
-          }
-          if (isModelUnavailableGAS(code, bodyText)) {
-            continue;
-          }
-          stoppedOnNonFallbackError = true;
-          return;
+        if (!directFetched) {
+          useWebSearch = true;
+          fetchMode = 'web_search';
+          parts.push({ text: '上記URLおよび公式サイトの公開栄養成分表をGoogle検索で調べ、メニュー一覧を抽出してください。' });
         }
-      }
-
-      tryCandidateListGAS(candidateModels);
-
-      // 静的候補がすべて404/高負荷だった場合、APIキーで利用可能なモデルを動的取得して順番に再試行
-      if (!succeeded && !stoppedOnNonFallbackError) {
-        const discoveredList = discoverFallbackModelsGAS(triedModels, 4);
-        if (discoveredList.length > 0) {
-          tryCandidateListGAS(discoveredList);
-        }
-      }
-
-      // 全モデルが高負荷(503等)だった場合、1.2秒待って最優先の高負荷モデルを1回リトライ
-      if (!succeeded && !stoppedOnNonFallbackError && overloadedModels.length > 0) {
-        Utilities.sleep(1200);
-        const retryModel = overloadedModels[0];
-        usedModel = retryModel;
-        const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(retryModel) + ':generateContent?key=' + encodeURIComponent(apiKey);
-        const res = UrlFetchApp.fetch(endpoint, {
-          method: 'post',
-          contentType: 'application/json',
-          muteHttpExceptions: true,
-          payload: JSON.stringify(geminiBody)
-        });
-        code = res.getResponseCode();
-        bodyText = res.getContentText();
-        if (code >= 200 && code < 300) {
-          succeeded = true;
-        }
-      }
-
-      if (!succeeded) {
-        const isToolErr = useWebSearch && (isToolSpecificGAS(code, bodyText) || code === 400 || code === 403 || code === 429);
-        const isOverloaded = isModelOverloadedGAS(code, bodyText);
-        const errMessage = isOverloaded
-          ? 'Geminiサーバーが一時的に混雑しています（高負荷）。数秒後にもう一度お試しいただくか、「設定」タブで使用モデルを変更してください。(' + usedModel + ' / HTTP ' + code + ')'
-          : 'Gemini APIエラー (' + usedModel + ' / HTTP ' + code + '): ' + bodyText.slice(0, 200);
+      } else if (brand) {
+        useWebSearch = true;
+        fetchMode = 'web_search';
+      } else {
         return ContentService.createTextOutput(JSON.stringify({
           status: 'error',
-          httpCode: code,
-          usedModel: usedModel,
-          toolError: isToolErr,
-          message: errMessage
+          message: 'URL、PDF/画像、表テキスト、または店名のいずれかを指定してください'
         })).setMimeType(ContentService.MimeType.JSON);
       }
 
-      const parsed = JSON.parse(bodyText);
-      const rawParts = parsed && parsed.candidates && parsed.candidates[0] && parsed.candidates[0].content && Array.isArray(parsed.candidates[0].content.parts)
-        ? parsed.candidates[0].content.parts
-        : [];
-      const candidateText = rawParts
-        .filter(function(p) { return p && typeof p.text === 'string' && !p.thought; })
-        .map(function(p) { return p.text; })
-        .join('\n')
-        .trim();
-
-      if (!candidateText) {
-        return ContentService.createTextOutput(JSON.stringify({
-          status: 'error',
-          message: 'Gemini APIから有効な推定結果が返されませんでした'
-        })).setMimeType(ContentService.MimeType.JSON);
-      }
-
-      // Google検索グラウンディングの参照元ソースを抽出
-      const groundingSources = [];
-      const chunks = parsed && parsed.candidates && parsed.candidates[0] && parsed.candidates[0].groundingMetadata && Array.isArray(parsed.candidates[0].groundingMetadata.groundingChunks)
-        ? parsed.candidates[0].groundingMetadata.groundingChunks
-        : [];
-      const seenUrls = {};
-      for (let i = 0; i < chunks.length; i++) {
-        const w = chunks[i] && chunks[i].web;
-        if (w && w.uri && !seenUrls[w.uri]) {
-          seenUrls[w.uri] = true;
-          groundingSources.push({
-            uri: String(w.uri),
-            title: w.title ? String(w.title) : ''
-          });
+      const out = runGeminiRequestGAS(apiKey, data.model, parts, useWebSearch, 8192);
+      out.fetchMode = fetchMode;
+      if (url && out.status === 'success') {
+        out.groundingSources = out.groundingSources || [];
+        if (!out.groundingSources.some(function(s) { return s.uri === url; })) {
+          out.groundingSources.unshift({ uri: url, title: brand ? (brand + ' 公式栄養成分') : '公式ページ' });
         }
       }
-
-      return ContentService.createTextOutput(JSON.stringify({
-        status: 'success',
-        result: candidateText,
-        usedModel: usedModel,
-        groundingSources: groundingSources
-      })).setMimeType(ContentService.MimeType.JSON);
+      return ContentService.createTextOutput(JSON.stringify(out))
+        .setMimeType(ContentService.MimeType.JSON);
     }
 
     // 既存セッションIDの表記ゆれ一括マイグレーション
@@ -1663,4 +1529,292 @@ function doPost(e) {
     return ContentService.createTextOutput(JSON.stringify({ status: 'error', message: error.toString() }))
       .setMimeType(ContentService.MimeType.JSON);
   }
+}
+
+/**
+ * HTML文字列を表構造を残しつつコンパクトなテキストへ整形
+ */
+function htmlToCompactTextGAS(html) {
+  if (!html) return '';
+  return String(html)
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<svg[\s\S]*?<\/svg>/gi, ' ')
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
+    .replace(/<(?:td|th)[^>]*>/gi, '\t')
+    .replace(/<\/(?:tr|p|div|li|h[1-6]|br|section|article)>/gi, '\n')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n[ \t]+/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/**
+ * Gemini API 呼び出し共通ヘルパー（モデル自動フォールバック・高負荷リトライ・動的モデル取得）
+ */
+function runGeminiRequestGAS(apiKey, rawModelInput, parts, useWebSearch, maxOutputTokens) {
+  const DEPRECATED_MODELS = {
+    'gemini-2.5-flash': true,
+    'gemini-2.5-pro': true,
+    'gemini-2.0-flash': true,
+    'gemini-1.5-flash': true,
+    'gemini-1.5-pro': true
+  };
+  const rawModel = String(rawModelInput || '').trim();
+  const primaryModel = (!rawModel || DEPRECATED_MODELS[rawModel]) ? 'gemini-flash-latest' : rawModel;
+
+  const geminiBody = {
+    contents: [{ parts: parts }],
+    generationConfig: {
+      temperature: useWebSearch ? 0.1 : 0.2
+    }
+  };
+  if (maxOutputTokens && maxOutputTokens > 0) {
+    geminiBody.generationConfig.maxOutputTokens = maxOutputTokens;
+  }
+  if (useWebSearch) {
+    geminiBody.tools = [{ google_search: {} }];
+  } else {
+    geminiBody.generationConfig.responseMimeType = 'application/json';
+  }
+
+  function isToolSpecificGAS(httpCode, bodyStr) {
+    if (!useWebSearch) return false;
+    const lower = String(bodyStr || '').toLowerCase();
+    if (
+      lower.indexOf('google_search') >= 0 ||
+      lower.indexOf('search grounding') >= 0 ||
+      lower.indexOf('grounding') >= 0 ||
+      lower.indexOf('tool use') >= 0 ||
+      lower.indexOf('tools is not supported') >= 0
+    ) {
+      return true;
+    }
+    return httpCode === 400 && lower.indexOf('tool') >= 0;
+  }
+
+  function isModelOverloadedGAS(httpCode, bodyStr) {
+    if (isToolSpecificGAS(httpCode, bodyStr)) return false;
+    if (httpCode === 503 || httpCode === 500 || httpCode === 502 || httpCode === 504) return true;
+    const lower = String(bodyStr || '').toLowerCase();
+    return (
+      lower.indexOf('high demand') >= 0 ||
+      lower.indexOf('overloaded') >= 0 ||
+      lower.indexOf('temporarily unavailable') >= 0 ||
+      lower.indexOf('service unavailable') >= 0 ||
+      lower.indexOf('try again later') >= 0 ||
+      (httpCode === 429 && lower.indexOf('limit: 0') < 0)
+    );
+  }
+
+  function isModelUnavailableGAS(httpCode, bodyStr) {
+    if (httpCode === 404) return true;
+    if (isToolSpecificGAS(httpCode, bodyStr)) return false;
+    const lower = String(bodyStr || '').toLowerCase();
+    if (!useWebSearch && httpCode === 429 && lower.indexOf('limit: 0') >= 0) {
+      return true;
+    }
+    return (
+      lower.indexOf('not found') >= 0 ||
+      lower.indexOf('not available') >= 0 ||
+      lower.indexOf('no longer available') >= 0 ||
+      lower.indexOf('deprecated') >= 0 ||
+      lower.indexOf('not supported for generatecontent') >= 0 ||
+      lower.indexOf('invalid model') >= 0
+    );
+  }
+
+  function discoverFallbackModelsGAS(triedMap, limit) {
+    const excludedKw = [
+      'embedding', 'tts', 'image', 'audio', 'veo', 'imagen',
+      'robotics', 'computer-use', 'learnlm', 'gemma', 'live', 'aqa'
+    ];
+    try {
+      const listRes = UrlFetchApp.fetch(
+        'https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(apiKey),
+        { method: 'get', muteHttpExceptions: true }
+      );
+      if (listRes.getResponseCode() !== 200) return [];
+      const listJson = JSON.parse(listRes.getContentText());
+      const models = Array.isArray(listJson.models) ? listJson.models : [];
+      const usable = [];
+      for (let i = 0; i < models.length; i++) {
+        const m = models[i];
+        if (!m || !m.name || !Array.isArray(m.supportedGenerationMethods)) continue;
+        if (m.supportedGenerationMethods.indexOf('generateContent') < 0) continue;
+        const shortName = String(m.name).replace(/^models\//, '');
+        if (shortName.indexOf('gemini-') !== 0 || triedMap[shortName] || DEPRECATED_MODELS[shortName]) {
+          continue;
+        }
+        let skip = false;
+        for (let k = 0; k < excludedKw.length; k++) {
+          if (shortName.indexOf(excludedKw[k]) >= 0) {
+            skip = true;
+            break;
+          }
+        }
+        if (!skip) {
+          usable.push(shortName);
+        }
+      }
+      function scoreModel(name) {
+        if (name.indexOf('flash-lite') >= 0) return 300;
+        if (name.indexOf('flash') >= 0) return 200;
+        if (name.indexOf('hydrogen') >= 0) return 150;
+        return 100;
+      }
+      usable.sort(function(a, b) {
+        const diff = scoreModel(b) - scoreModel(a);
+        if (diff !== 0) return diff;
+        return a < b ? 1 : (a > b ? -1 : 0);
+      });
+      return usable.slice(0, limit || 4);
+    } catch (_) {
+      return [];
+    }
+  }
+
+  const candidateModels = [
+    primaryModel,
+    'gemini-flash-latest',
+    'gemini-flash-lite-latest',
+    'gemini-3.5-flash-lite',
+    'gemini-3.8-flash',
+    'gemini-3.6-flash',
+    'gemini-3.1-flash-lite',
+    'gemini-4-hydrogen'
+  ];
+  const triedModels = {};
+  const overloadedModels = [];
+  let code = 0;
+  let bodyText = '';
+  let usedModel = primaryModel;
+  let succeeded = false;
+  let stoppedOnNonFallbackError = false;
+
+  function tryCandidateListGAS(list) {
+    for (let idx = 0; idx < list.length; idx++) {
+      const mName = list[idx];
+      if (!mName || triedModels[mName]) continue;
+      triedModels[mName] = true;
+      usedModel = mName;
+      const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(mName) + ':generateContent?key=' + encodeURIComponent(apiKey);
+      const res = UrlFetchApp.fetch(endpoint, {
+        method: 'post',
+        contentType: 'application/json',
+        muteHttpExceptions: true,
+        payload: JSON.stringify(geminiBody)
+      });
+      code = res.getResponseCode();
+      bodyText = res.getContentText();
+      if (code >= 200 && code < 300) {
+        succeeded = true;
+        return;
+      }
+      if (isToolSpecificGAS(code, bodyText)) {
+        stoppedOnNonFallbackError = true;
+        return;
+      }
+      if (isModelOverloadedGAS(code, bodyText)) {
+        if (overloadedModels.indexOf(mName) < 0) {
+          overloadedModels.push(mName);
+        }
+        continue;
+      }
+      if (isModelUnavailableGAS(code, bodyText)) {
+        continue;
+      }
+      stoppedOnNonFallbackError = true;
+      return;
+    }
+  }
+
+  tryCandidateListGAS(candidateModels);
+
+  if (!succeeded && !stoppedOnNonFallbackError) {
+    const discoveredList = discoverFallbackModelsGAS(triedModels, 4);
+    if (discoveredList.length > 0) {
+      tryCandidateListGAS(discoveredList);
+    }
+  }
+
+  if (!succeeded && !stoppedOnNonFallbackError && overloadedModels.length > 0) {
+    Utilities.sleep(1200);
+    const retryModel = overloadedModels[0];
+    usedModel = retryModel;
+    const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(retryModel) + ':generateContent?key=' + encodeURIComponent(apiKey);
+    const res = UrlFetchApp.fetch(endpoint, {
+      method: 'post',
+      contentType: 'application/json',
+      muteHttpExceptions: true,
+      payload: JSON.stringify(geminiBody)
+    });
+    code = res.getResponseCode();
+    bodyText = res.getContentText();
+    if (code >= 200 && code < 300) {
+      succeeded = true;
+    }
+  }
+
+  if (!succeeded) {
+    const isToolErr = useWebSearch && (isToolSpecificGAS(code, bodyText) || code === 400 || code === 403 || code === 429);
+    const isOverloaded = isModelOverloadedGAS(code, bodyText);
+    const errMessage = isOverloaded
+      ? 'Geminiサーバーが一時的に混雑しています（高負荷）。数秒後にもう一度お試しいただくか、「設定」タブで使用モデルを変更してください。(' + usedModel + ' / HTTP ' + code + ')'
+      : 'Gemini APIエラー (' + usedModel + ' / HTTP ' + code + '): ' + bodyText.slice(0, 200);
+    return {
+      status: 'error',
+      httpCode: code,
+      usedModel: usedModel,
+      toolError: isToolErr,
+      message: errMessage
+    };
+  }
+
+  const parsed = JSON.parse(bodyText);
+  const rawParts = parsed && parsed.candidates && parsed.candidates[0] && parsed.candidates[0].content && Array.isArray(parsed.candidates[0].content.parts)
+    ? parsed.candidates[0].content.parts
+    : [];
+  const candidateText = rawParts
+    .filter(function(p) { return p && typeof p.text === 'string' && !p.thought; })
+    .map(function(p) { return p.text; })
+    .join('\n')
+    .trim();
+
+  if (!candidateText) {
+    return {
+      status: 'error',
+      message: 'Gemini APIから有効な推定結果が返されませんでした'
+    };
+  }
+
+  const groundingSources = [];
+  const chunks = parsed && parsed.candidates && parsed.candidates[0] && parsed.candidates[0].groundingMetadata && Array.isArray(parsed.candidates[0].groundingMetadata.groundingChunks)
+    ? parsed.candidates[0].groundingMetadata.groundingChunks
+    : [];
+  const seenUrls = {};
+  for (let i = 0; i < chunks.length; i++) {
+    const w = chunks[i] && chunks[i].web;
+    if (w && w.uri && !seenUrls[w.uri]) {
+      seenUrls[w.uri] = true;
+      groundingSources.push({
+        uri: String(w.uri),
+        title: w.title ? String(w.title) : ''
+      });
+    }
+  }
+
+  return {
+    status: 'success',
+    result: candidateText,
+    usedModel: usedModel,
+    groundingSources: groundingSources
+  };
 }

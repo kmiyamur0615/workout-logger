@@ -408,6 +408,7 @@ export const GasApiService = {
       model?: string;
       prompt: string;
       useWebSearch?: boolean;
+      maxOutputTokens?: number;
     }
   ): Promise<{ result: any; groundingSources?: { uri: string; title?: string }[] }> {
     if (!gasUrl) {
@@ -422,6 +423,7 @@ export const GasApiService = {
       model: params.model || 'gemini-flash-latest',
       prompt: params.prompt,
       useWebSearch: Boolean(params.useWebSearch),
+      maxOutputTokens: params.maxOutputTokens || 0,
     };
 
     const response = await fetch(gasUrl, {
@@ -444,6 +446,64 @@ export const GasApiService = {
     return {
       result: resJson.result,
       groundingSources: Array.isArray(resJson.groundingSources) ? resJson.groundingSources : undefined,
+    };
+  },
+
+  // GAS経由で公式栄養ページ URL / PDF / 表テキストを一括解析 (案3)
+  async importNutritionBulkViaGas(
+    gasUrl: string,
+    params: {
+      url?: string;
+      fileBase64?: string;
+      fileMimeType?: string;
+      rawText?: string;
+      brand?: string;
+      categoryHint?: string;
+      model?: string;
+      prompt: string;
+    }
+  ): Promise<{
+    result: any;
+    groundingSources?: { uri: string; title?: string }[];
+    fetchMode?: string;
+  }> {
+    if (!gasUrl) {
+      throw new Error('GAS Web App URLが設定されていません');
+    }
+
+    const payload = {
+      action: 'IMPORT_NUTRITION_BULK',
+      url: params.url || '',
+      fileBase64: params.fileBase64 || '',
+      fileMimeType: params.fileMimeType || 'application/pdf',
+      rawText: params.rawText || '',
+      brand: params.brand || '',
+      categoryHint: params.categoryHint || '',
+      model: params.model || 'gemini-flash-latest',
+      prompt: params.prompt,
+    };
+
+    const response = await fetch(gasUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload),
+    });
+
+    if (!response.ok) {
+      throw new Error(`GAS通信エラー: HTTP ${response.status}`);
+    }
+
+    const resJson = await response.json();
+    if (resJson.status !== 'success') {
+      const err: any = new Error(resJson.message || 'GAS経由の一括栄養取り込みに失敗しました');
+      err.httpCode = resJson.httpCode;
+      err.toolError = Boolean(resJson.toolError);
+      throw err;
+    }
+    return {
+      result: resJson.result,
+      groundingSources: Array.isArray(resJson.groundingSources) ? resJson.groundingSources : undefined,
+      fetchMode: resJson.fetchMode,
     };
   },
 };

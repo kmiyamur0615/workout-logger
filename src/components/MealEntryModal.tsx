@@ -16,6 +16,10 @@ import {
   Globe,
   ExternalLink,
   Database,
+  FileText,
+  Upload,
+  Link2,
+  Store,
 } from 'lucide-react';
 import {
   FoodMasterItem,
@@ -35,6 +39,8 @@ import {
   compressImageForGemini,
   estimateNutritionWithAI,
   GroundingSource,
+  importNutritionBulkFromSource,
+  readFileAsBase64,
   searchWebNutritionWithAI,
 } from '../services/nutritionAi';
 
@@ -50,10 +56,14 @@ interface MealEntryModalProps {
   localGeminiApiKey: string;
   gasUrl: string;
   geminiModel?: string;
+  autoImportStoreMenu?: boolean;
+  onToggleAutoImportStoreMenu?: (enabled: boolean) => void;
   onClose: () => void;
   onAddItems: (items: MealLogItem[]) => void;
   onUpdateItem: (item: MealLogItem) => void;
   onUpsertFoodMaster: (item: FoodMasterItem) => void;
+  onUpsertFoodMastersBatch: (items: FoodMasterItem[]) => void;
+  onTriggerAutoImportStore: (brand: string) => void;
   onDeleteFoodMaster: (id: string) => void;
   onRecordFoodMasterUsage: (id: string) => void;
 }
@@ -68,10 +78,14 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
   localGeminiApiKey,
   gasUrl,
   geminiModel = 'gemini-flash-latest',
+  autoImportStoreMenu = true,
+  onToggleAutoImportStoreMenu,
   onClose,
   onAddItems,
   onUpdateItem,
   onUpsertFoodMaster,
+  onUpsertFoodMastersBatch,
+  onTriggerAutoImportStore,
   onDeleteFoodMaster,
   onRecordFoodMasterUsage,
 }) => {
@@ -142,6 +156,25 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
   const [webResults, setWebResults] = useState<
     (AiEstimatedFoodItem & { selected: boolean; multiplier: number })[]
   >([]);
+
+  // 案3: 公式URL / PDF / 表テキスト / 店名からの一括取り込み状態
+  const [isBulkImportOpen, setIsBulkImportOpen] = useState<boolean>(false);
+  const [bulkMode, setBulkMode] = useState<'url' | 'file' | 'text' | 'store'>('url');
+  const [bulkBrand, setBulkBrand] = useState<string>('');
+  const [bulkCategoryHint, setBulkCategoryHint] = useState<string>('');
+  const [bulkUrl, setBulkUrl] = useState<string>('');
+  const [bulkRawText, setBulkRawText] = useState<string>('');
+  const [bulkFileBase64, setBulkFileBase64] = useState<string>('');
+  const [bulkFileMimeType, setBulkFileMimeType] = useState<string>('application/pdf');
+  const [bulkFileName, setBulkFileName] = useState<string>('');
+  const [bulkLoading, setBulkLoading] = useState<boolean>(false);
+  const [bulkError, setBulkError] = useState<string>('');
+  const [bulkNotice, setBulkNotice] = useState<string>('');
+  const [bulkSources, setBulkSources] = useState<GroundingSource[]>([]);
+  const [bulkResults, setBulkResults] = useState<
+    (AiEstimatedFoodItem & { selected: boolean })[]
+  >([]);
+  const [visibleFoodLimit, setVisibleFoodLimit] = useState<number>(40);
 
   const syncEditUnitField = (field: keyof MealUnitNutrition, rawStr: string) => {
     if (!isEditing || !editUnitRef.current) return;
@@ -515,6 +548,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
 
   // Web検索パネルを開く（検索欄のクエリや既存DBアイテムから自動補完）
   const openWebSearchPanel = (opts?: { brand?: string; product?: string; refreshId?: string }) => {
+    setIsBulkImportOpen(false);
     setIsWebSearchOpen(true);
     setWebError('');
     setWebFallbackNotice('');
@@ -573,10 +607,125 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
           multiplier: 1,
         }))
       );
+
+      // 案1: 初回検索された店名であれば、裏側で定番メニューを一括取得してDBへ自動追加
+      const detectedBrand = b || (res.items[0]?.brand || '').trim();
+      if (autoImportStoreMenu && detectedBrand && !webRefreshingFoodId) {
+        onTriggerAutoImportStore(detectedBrand);
+      }
     } catch (err: any) {
       setWebError(err?.message || 'Web栄養検索に失敗しました');
     } finally {
       setWebLoading(false);
+    }
+  };
+
+  // 案3: 一括取り込みパネルを開く
+  const openBulkImportPanel = (defaultMode: 'url' | 'file' | 'text' | 'store' = 'url') => {
+    setIsWebSearchOpen(false);
+    setIsBulkImportOpen(true);
+    setBulkMode(defaultMode);
+    setBulkError('');
+    setBulkNotice('');
+    setBulkResults([]);
+    setBulkSources([]);
+    if (selectedBrandFilter !== 'all' && !bulkBrand) {
+      setBulkBrand(selectedBrandFilter);
+    }
+  };
+
+  const handleSelectBulkFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBulkError('');
+    try {
+      const { base64, mimeType } = await readFileAsBase64(file);
+      setBulkFileBase64(base64);
+      setBulkFileMimeType(mimeType);
+      setBulkFileName(`${file.name} (${Math.round(file.size / 1024)}KB)`);
+    } catch (err: any) {
+      setBulkError(err?.message || 'ファイルの読み込みに失敗しました');
+      setBulkFileBase64('');
+      setBulkFileName('');
+    }
+  };
+
+  const handleRunBulkImport = async () => {
+    setBulkError('');
+    setBulkNotice('');
+    setBulkLoading(true);
+    try {
+      const res = await importNutritionBulkFromSource({
+        mode: bulkMode,
+        brand: bulkBrand,
+        categoryHint: bulkCategoryHint,
+        url: bulkUrl,
+        fileBase64: bulkFileBase64,
+        fileMimeType: bulkFileMimeType,
+        rawText: bulkRawText,
+        localApiKey: localGeminiApiKey,
+        gasUrl,
+        model: geminiModel,
+      });
+      setBulkSources(res.groundingSources || []);
+      setBulkNotice(
+        res.fallbackNotice ||
+          (res.fetchMode === 'pdf_url'
+            ? '公式PDFを直接読み取りました'
+            : res.fetchMode === 'html_url'
+            ? '公式ページの栄養成分表を直接読み取りました'
+            : res.fetchMode === 'file'
+            ? 'アップロードしたPDF/画像から読み取りました'
+            : res.fetchMode === 'text'
+            ? '貼り付けた表テキストから抽出しました'
+            : 'Web公開情報から定番メニューを取得しました')
+      );
+      setBulkResults(res.items.map((it) => ({ ...it, selected: true })));
+    } catch (err: any) {
+      setBulkError(err?.message || '一括取り込みに失敗しました');
+    } finally {
+      setBulkLoading(false);
+    }
+  };
+
+  const handleCommitBulkImport = () => {
+    const chosen = bulkResults.filter((it) => it.selected);
+    if (chosen.length === 0) return;
+
+    const now = Date.now();
+    const nowIso = new Date().toISOString();
+    const fallbackBrand = bulkBrand.trim() || undefined;
+    const defaultSourceUrl = bulkSources[0]?.uri || (bulkMode === 'url' ? bulkUrl.trim() : undefined);
+    const defaultSourceTitle =
+      bulkSources[0]?.title || (fallbackBrand ? `${fallbackBrand} 公式栄養成分` : undefined);
+
+    const batchItems: FoodMasterItem[] = chosen.map((it, idx) => ({
+      id: `food-bulk-${now}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+      name: (it.name || '食品').trim(),
+      brand: (it.brand || fallbackBrand || '').trim() || undefined,
+      amountLabel: it.amountLabel,
+      sourceUrl: it.sourceUrl || defaultSourceUrl,
+      sourceTitle: it.sourceTitle || defaultSourceTitle,
+      isWebVerified: true,
+      defaultCategory: category,
+      calories: Math.round(it.calories),
+      proteinG: round1(it.proteinG),
+      fatG: round1(it.fatG),
+      carbsG: round1(it.carbsG),
+      saltG: round2(it.saltG),
+      fiberG: it.fiberG !== undefined ? round1(it.fiberG) : undefined,
+      usageCount: 0,
+      updatedAt: nowIso,
+    }));
+
+    onUpsertFoodMastersBatch(batchItems);
+    const importedBrand = batchItems[0]?.brand;
+    setIsBulkImportOpen(false);
+    setBulkResults([]);
+    setBulkNotice('');
+    setBulkError('');
+    if (importedBrand) {
+      setSelectedBrandFilter(importedBrand);
     }
   };
 
@@ -687,16 +836,19 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
   };
 
   // DBに登録されている店名・メーカー名一覧（件数順）
-  const availableBrands = useMemo(() => {
+  const availableBrandStats = useMemo(() => {
     const counts = new Map<string, number>();
     foodMasters.forEach((f) => {
       const b = f.brand?.trim();
       if (b) counts.set(b, (counts.get(b) || 0) + 1);
     });
-    return Array.from(counts.entries())
-      .sort((a, b) => b[1] - a[1])
-      .map(([b]) => b);
+    return Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
   }, [foodMasters]);
+
+  const availableBrands = useMemo(
+    () => availableBrandStats.map(([b]) => b),
+    [availableBrandStats]
+  );
 
   const filteredFoodMasters = useMemo(() => {
     const tokens = foodSearch
@@ -1039,21 +1191,31 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                 </div>
               </div>
 
-              {/* Web公式栄養検索の開閉ボタン */}
-              {!isWebSearchOpen ? (
-                <button
-                  type="button"
-                  onClick={() => openWebSearchPanel()}
-                  className="w-full py-2.5 px-3 rounded-2xl bg-sky-500/15 hover:bg-sky-500/20 border border-sky-500/35 text-sky-300 text-xs font-bold flex items-center justify-center gap-1.5 active:scale-98 transition-all"
-                >
-                  <Globe className="w-3.5 h-3.5" />
-                  <span>
-                    {foodSearch.trim()
-                      ? `「${foodSearch.trim()}」の公式栄養情報をWeb検索`
-                      : '店名・商品名からWebの公式栄養情報を検索してDB追加'}
-                  </span>
-                </button>
-              ) : (
+              {/* Web公式栄養検索 / URL・PDF一括取込 の開閉ボタン */}
+              {!isWebSearchOpen && !isBulkImportOpen ? (
+                <div className="grid grid-cols-5 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => openWebSearchPanel()}
+                    className="col-span-3 py-2.5 px-2.5 rounded-2xl bg-sky-500/15 hover:bg-sky-500/20 border border-sky-500/35 text-sky-300 text-[11px] font-bold flex items-center justify-center gap-1.5 active:scale-98 transition-all"
+                  >
+                    <Globe className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">
+                      {foodSearch.trim()
+                        ? `「${foodSearch.trim()}」Web検索`
+                        : '1品 Web公式検索'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openBulkImportPanel('url')}
+                    className="col-span-2 py-2.5 px-2.5 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/20 border border-emerald-500/35 text-emerald-300 text-[11px] font-bold flex items-center justify-center gap-1.5 active:scale-98 transition-all"
+                  >
+                    <FileText className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">URL/PDF一括取込</span>
+                  </button>
+                </div>
+              ) : isWebSearchOpen ? (
                 /* Web公式栄養検索パネル */
                 <div className="p-3.5 rounded-2xl bg-dark-850 border border-sky-500/40 space-y-3">
                   <div className="flex items-center justify-between">
@@ -1134,6 +1296,19 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                       </>
                     )}
                   </button>
+
+                  {/* 案1: 初回店名検索時のバックグラウンド定番自動追加トグル */}
+                  {onToggleAutoImportStoreMenu && (
+                    <label className="flex items-center gap-2 text-[10px] text-slate-300 cursor-pointer px-0.5">
+                      <input
+                        type="checkbox"
+                        checked={autoImportStoreMenu}
+                        onChange={(e) => onToggleAutoImportStoreMenu(e.target.checked)}
+                        className="accent-sky-400"
+                      />
+                      <span>未登録の店名を検索時、定番メニュー（約15〜20品）も裏側でDBに自動追加する</span>
+                    </label>
+                  )}
 
                   {webError && (
                     <div className="p-2.5 rounded-xl bg-red-500/15 border border-red-500/30 text-[11px] text-red-300">
@@ -1340,61 +1515,365 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                     </div>
                   )}
                 </div>
+              ) : (
+                /* 案3: 公式URL / PDF / 表テキスト / 店名 一括取り込みパネル */
+                <div className="p-3.5 rounded-2xl bg-dark-850 border border-emerald-500/40 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5 text-emerald-300">
+                      <FileText className="w-4 h-4" />
+                      <span className="text-xs font-bold">公式栄養一覧 一括取り込み (URL / PDF)</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsBulkImportOpen(false);
+                        setBulkResults([]);
+                        setBulkError('');
+                      }}
+                      className="text-[11px] text-slate-400 hover:text-white"
+                    >
+                      閉じる
+                    </button>
+                  </div>
+
+                  {!hasAiAvailable && (
+                    <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[10px] text-amber-300">
+                      Gemini APIキーが未設定です。「設定」タブまたはGASスクリプトプロパティへ登録してください。
+                    </div>
+                  )}
+
+                  {/* 入力方式タブ */}
+                  <div className="grid grid-cols-4 gap-1 bg-dark-900 p-1 rounded-xl border border-dark-800">
+                    {([
+                      { id: 'url', label: '公式URL', icon: Link2 },
+                      { id: 'file', label: 'PDF・画像', icon: Upload },
+                      { id: 'text', label: '表コピペ', icon: FileText },
+                      { id: 'store', label: '店名一括', icon: Store },
+                    ] as const).map((m) => {
+                      const Icon = m.icon;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => {
+                            setBulkMode(m.id);
+                            setBulkError('');
+                          }}
+                          className={`py-1.5 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition-all ${
+                            bulkMode === m.id
+                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                              : 'text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          <Icon className="w-3 h-3 shrink-0" />
+                          <span>{m.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* 共通: 店名・カテゴリ */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[10px] text-slate-400 mb-1">
+                        店名・ブランド名{bulkMode === 'store' ? '（必須）' : '（任意）'}
+                      </label>
+                      <input
+                        type="text"
+                        value={bulkBrand}
+                        onChange={(e) => setBulkBrand(e.target.value)}
+                        placeholder="例: 大戸屋 / サイゼリヤ"
+                        className="w-full bg-dark-800 border border-dark-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-400"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-slate-400 mb-1">
+                        カテゴリ絞り込み（任意）
+                      </label>
+                      <input
+                        type="text"
+                        value={bulkCategoryHint}
+                        onChange={(e) => setBulkCategoryHint(e.target.value)}
+                        placeholder="例: 定食 / 期間限定"
+                        className="w-full bg-dark-800 border border-dark-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-400"
+                      />
+                    </div>
+                  </div>
+
+                  {bulkMode === 'url' && (
+                    <div className="space-y-1">
+                      <label className="block text-[10px] text-slate-400">
+                        公式栄養成分ページ または 公式PDFのURL
+                      </label>
+                      <input
+                        type="url"
+                        value={bulkUrl}
+                        onChange={(e) => setBulkUrl(e.target.value)}
+                        placeholder="https://example.co.jp/nutrition.pdf"
+                        className="w-full bg-dark-800 border border-dark-700 rounded-xl px-2.5 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-400"
+                      />
+                      <p className="text-[10px] text-slate-500">
+                        GASサーバー経由で公式ページ・PDFを直接取得し、掲載メニューをまとめて抽出します。
+                      </p>
+                    </div>
+                  )}
+
+                  {bulkMode === 'file' && (
+                    <div className="space-y-1.5">
+                      <label className="block text-[10px] text-slate-400">
+                        公式栄養成分PDF または 成分表スクリーンショット（最大12MB）
+                      </label>
+                      <label className="w-full py-3 px-3 rounded-xl bg-dark-800 hover:bg-dark-750 border border-dashed border-emerald-500/40 text-xs text-emerald-300 font-bold flex items-center justify-center gap-2 cursor-pointer">
+                        <Upload className="w-4 h-4" />
+                        <span className="truncate">
+                          {bulkFileName || 'PDF または 画像ファイルを選択'}
+                        </span>
+                        <input
+                          type="file"
+                          accept="application/pdf,image/*"
+                          onChange={handleSelectBulkFile}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
+                  )}
+
+                  {bulkMode === 'text' && (
+                    <div className="space-y-1">
+                      <label className="block text-[10px] text-slate-400">
+                        公式サイトの栄養成分表をコピー＆ペースト
+                      </label>
+                      <textarea
+                        rows={4}
+                        value={bulkRawText}
+                        onChange={(e) => setBulkRawText(e.target.value)}
+                        placeholder="メニュー名、カロリー、たんぱく質、脂質、炭水化物、食塩相当量が含まれる表テキストを貼り付け..."
+                        className="w-full bg-dark-800 border border-dark-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-400"
+                      />
+                    </div>
+                  )}
+
+                  {bulkMode === 'store' && (
+                    <p className="text-[10px] text-slate-400 leading-relaxed">
+                      指定した店名の公式サイト・栄養成分表をWeb検索し、定番メニュー15〜22品をまとめて抽出します（季節メニューの追加取り込みにも使えます）。
+                    </p>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={
+                      bulkLoading ||
+                      (bulkMode === 'url' && !bulkUrl.trim()) ||
+                      (bulkMode === 'file' && !bulkFileBase64) ||
+                      (bulkMode === 'text' && !bulkRawText.trim()) ||
+                      (bulkMode === 'store' && !bulkBrand.trim())
+                    }
+                    onClick={handleRunBulkImport}
+                    className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-dark-950 font-black text-xs flex items-center justify-center gap-1.5 active:scale-98"
+                  >
+                    {bulkLoading ? (
+                      <>
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                        <span>公式栄養データを解析・一括抽出中...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Database className="w-3.5 h-3.5" />
+                        <span>メニュー一覧を一括抽出する</span>
+                      </>
+                    )}
+                  </button>
+
+                  {bulkError && (
+                    <div className="p-2.5 rounded-xl bg-red-500/15 border border-red-500/30 text-[11px] text-red-300">
+                      {bulkError}
+                    </div>
+                  )}
+
+                  {bulkNotice && bulkResults.length > 0 && (
+                    <div className="p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-[10px] text-emerald-300">
+                      {bulkNotice}
+                    </div>
+                  )}
+
+                  {bulkResults.length > 0 && (
+                    <div className="space-y-2 pt-2 border-t border-dark-800">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-bold text-emerald-300">
+                          抽出結果: {bulkResults.filter((r) => r.selected).length} / {bulkResults.length} 品選択中
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const allSelected = bulkResults.every((r) => r.selected);
+                            setBulkResults(bulkResults.map((r) => ({ ...r, selected: !allSelected })));
+                          }}
+                          className="text-[10px] text-slate-300 hover:text-white underline"
+                        >
+                          {bulkResults.every((r) => r.selected) ? 'すべて解除' : 'すべて選択'}
+                        </button>
+                      </div>
+
+                      <div className="max-h-60 overflow-y-auto space-y-1.5 pr-0.5">
+                        {bulkResults.map((item, idx) => (
+                          <label
+                            key={idx}
+                            className={`flex items-start gap-2 p-2 rounded-xl border cursor-pointer ${
+                              item.selected
+                                ? 'bg-dark-900 border-emerald-500/35'
+                                : 'bg-dark-950/60 border-dark-800 opacity-50'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={item.selected}
+                              onChange={(e) => {
+                                const next = [...bulkResults];
+                                next[idx] = { ...next[idx], selected: e.target.checked };
+                                setBulkResults(next);
+                              }}
+                              className="accent-emerald-400 mt-0.5 shrink-0"
+                            />
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center gap-1.5 text-xs font-bold text-white">
+                                {(item.brand || bulkBrand) && (
+                                  <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 text-[9px] shrink-0">
+                                    {item.brand || bulkBrand}
+                                  </span>
+                                )}
+                                <span className="truncate">{item.name}</span>
+                                {item.amountLabel && (
+                                  <span className="text-[9px] text-slate-400 shrink-0">
+                                    ({item.amountLabel})
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[10px] font-mono text-slate-400 mt-0.5 flex flex-wrap gap-x-2">
+                                <span className="text-white font-bold">{Math.round(item.calories)}kcal</span>
+                                <span className="text-emerald-300">P {round1(item.proteinG)}</span>
+                                <span className="text-amber-300">F {round1(item.fatG)}</span>
+                                <span className="text-cyan-300">C {round1(item.carbsG)}</span>
+                                <span className="text-rose-300">塩 {round2(item.saltG)}g</span>
+                              </div>
+                            </div>
+                          </label>
+                        ))}
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={bulkResults.filter((r) => r.selected).length === 0}
+                        onClick={handleCommitBulkImport}
+                        className="w-full py-2.5 rounded-xl bg-brand-neon hover:bg-green-400 disabled:opacity-40 text-dark-950 text-xs font-black flex items-center justify-center gap-1.5 shadow-lg shadow-brand-neon/20 active:scale-98"
+                      >
+                        <Check className="w-4 h-4 stroke-[3]" />
+                        <span>
+                          選択した {bulkResults.filter((r) => r.selected).length} 品を食品DBへ一括登録
+                        </span>
+                      </button>
+                    </div>
+                  )}
+                </div>
               )}
 
-              {/* カテゴリフィルタ */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                {([
-                  { id: 'all', label: 'すべて' },
-                  { id: 'food', label: '単体食品' },
-                  { id: 'set', label: '定番セット' },
-                  { id: 'web', label: '市販・外食' },
-                ] as const).map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => setFoodFilter(f.id)}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold ${
-                      foodFilter === f.id
-                        ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                        : 'bg-dark-850 text-slate-400 border border-dark-800'
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                ))}
+              {/* カテゴリフィルタ ＆ 登録件数サマリー */}
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {([
+                    { id: 'all', label: 'すべて' },
+                    { id: 'food', label: '単体食品' },
+                    { id: 'set', label: '定番セット' },
+                    { id: 'web', label: '市販・外食' },
+                  ] as const).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => {
+                        setFoodFilter(f.id);
+                        setVisibleFoodLimit(40);
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold ${
+                        foodFilter === f.id
+                          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                          : 'bg-dark-850 text-slate-400 border border-dark-800'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+                <span className="text-[10px] font-mono text-slate-400">
+                  {filteredFoodMasters.length}品 / {availableBrands.length}店舗
+                </span>
               </div>
 
-              {/* 登録済み 店名・メーカー 絞り込みチップ */}
-              {availableBrands.length > 0 && (
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedBrandFilter('all')}
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 border ${
-                      selectedBrandFilter === 'all'
-                        ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
-                        : 'bg-dark-900 text-slate-400 border-dark-800'
-                    }`}
-                  >
-                    全店舗
-                  </button>
-                  {availableBrands.map((b) => (
+              {/* 登録済み 店名・メーカー 絞り込み（プルダウン ＋ 横スクロールチップ） */}
+              {availableBrandStats.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={selectedBrandFilter}
+                      onChange={(e) => {
+                        setSelectedBrandFilter(e.target.value);
+                        setVisibleFoodLimit(40);
+                      }}
+                      className="flex-1 bg-dark-850 border border-dark-700 rounded-xl px-2.5 py-1.5 text-[11px] text-white font-semibold focus:outline-none focus:border-sky-400"
+                    >
+                      <option value="all">
+                        すべての店舗・メーカー（{availableBrandStats.length}店舗 / {foodMasters.length}品）
+                      </option>
+                      {availableBrandStats.map(([b, cnt]) => (
+                        <option key={b} value={b}>
+                          {b}（{cnt}品）
+                        </option>
+                      ))}
+                    </select>
+                    {selectedBrandFilter !== 'all' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedBrandFilter('all');
+                          setVisibleFoodLimit(40);
+                        }}
+                        className="px-2.5 py-1.5 rounded-xl bg-dark-800 text-[10px] font-bold text-slate-300 border border-dark-700 shrink-0"
+                      >
+                        解除
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
                     <button
-                      key={b}
                       type="button"
-                      onClick={() =>
-                        setSelectedBrandFilter(selectedBrandFilter === b ? 'all' : b)
-                      }
+                      onClick={() => {
+                        setSelectedBrandFilter('all');
+                        setVisibleFoodLimit(40);
+                      }}
                       className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 border ${
-                        selectedBrandFilter === b
+                        selectedBrandFilter === 'all'
                           ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
                           : 'bg-dark-900 text-slate-400 border-dark-800'
                       }`}
                     >
-                      {b}
+                      全店舗
                     </button>
-                  ))}
+                    {availableBrandStats.map(([b, cnt]) => (
+                      <button
+                        key={b}
+                        type="button"
+                        onClick={() => {
+                          setSelectedBrandFilter(selectedBrandFilter === b ? 'all' : b);
+                          setVisibleFoodLimit(40);
+                        }}
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 border ${
+                          selectedBrandFilter === b
+                            ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
+                            : 'bg-dark-900 text-slate-400 border-dark-800'
+                        }`}
+                      >
+                        {b} ({cnt})
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
 
@@ -1403,20 +1882,30 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                   <div className="text-xs text-slate-400">
                     DB内に該当する食品がまだありません
                   </div>
-                  {!isWebSearchOpen && (
-                    <button
-                      type="button"
-                      onClick={() => openWebSearchPanel()}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/20 text-sky-300 border border-sky-500/40 text-xs font-bold active:scale-95"
-                    >
-                      <Globe className="w-3.5 h-3.5" />
-                      <span>Webから公式栄養情報を検索して登録</span>
-                    </button>
+                  {!isWebSearchOpen && !isBulkImportOpen && (
+                    <div className="flex flex-wrap justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => openWebSearchPanel()}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/20 text-sky-300 border border-sky-500/40 text-xs font-bold active:scale-95"
+                      >
+                        <Globe className="w-3.5 h-3.5" />
+                        <span>1品Web検索</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openBulkImportPanel('url')}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs font-bold active:scale-95"
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                        <span>URL/PDF一括取込</span>
+                      </button>
+                    </div>
                   )}
                 </div>
               ) : (
                 <div className="space-y-2">
-                  {filteredFoodMasters.map((fm) => (
+                  {filteredFoodMasters.slice(0, visibleFoodLimit).map((fm) => (
                     <div
                       key={fm.id}
                       className="p-3 rounded-2xl bg-dark-850 border border-dark-800 hover:border-amber-500/40 transition-all flex items-center justify-between gap-2"
@@ -1514,6 +2003,15 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                       </div>
                     </div>
                   ))}
+                  {filteredFoodMasters.length > visibleFoodLimit && (
+                    <button
+                      type="button"
+                      onClick={() => setVisibleFoodLimit((prev) => prev + 60)}
+                      className="w-full py-2.5 rounded-2xl bg-dark-850 hover:bg-dark-800 border border-dark-700 text-xs font-bold text-slate-300 active:scale-98"
+                    >
+                      さらに表示（残り {filteredFoodMasters.length - visibleFoodLimit} 品）
+                    </button>
+                  )}
                 </div>
               )}
             </div>

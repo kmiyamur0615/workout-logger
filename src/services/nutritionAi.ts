@@ -405,6 +405,7 @@ async function callDirectGeminiWithFallback(params: {
   preferredModel?: string;
   parts: any[];
   useWebSearch: boolean;
+  maxOutputTokens?: number;
 }): Promise<{ text: string; groundingSources: GroundingSource[]; usedModel: string }> {
   const primary = normalizeGeminiModel(params.preferredModel);
   const candidates = Array.from(new Set([primary, ...FALLBACK_GEMINI_MODELS]));
@@ -424,6 +425,9 @@ async function callDirectGeminiWithFallback(params: {
         temperature: params.useWebSearch ? 0.1 : 0.2,
       },
     };
+    if (params.maxOutputTokens && params.maxOutputTokens > 0) {
+      body.generationConfig.maxOutputTokens = params.maxOutputTokens;
+    }
     if (params.useWebSearch) {
       body.tools = [{ google_search: {} }];
     } else {
@@ -699,6 +703,463 @@ export async function searchWebNutritionWithAI(params: {
         };
       }
       throw err;
+    }
+  }
+
+  throw new Error(
+    'Gemini APIキーが未設定です。「設定」タブでAPIキーを入力するか、GASのスクリプトプロパティに GEMINI_API_KEY を設定してください。'
+  );
+}
+
+const STORE_BULK_MENU_PROMPT = `あなたは日本の外食チェーン・市販ブランドの公式栄養成分リサーチャーです。
+ユーザーが指定した「店名・ブランド名」（および任意でカテゴリ）について、Google検索ツールを使い公式サイト・公称栄養成分表（PDF・商品一覧ページ等）を調査し、定番・人気レギュラーメニューを15〜22品程度まとめて以下のJSON形式のみで出力してください（前置き・説明文・マークダウン記号は不要）。
+
+{
+  "items": [
+    {
+      "brand": "店名・メーカー名",
+      "name": "正式な商品名・メニュー名（サイズ名含む）",
+      "amountLabel": "1食 / 並盛 / 1個 / Tall などの基準量",
+      "calories": 635,
+      "proteinG": 20.0,
+      "fatG": 20.4,
+      "carbsG": 92.8,
+      "saltG": 2.7,
+      "fiberG": 2.0,
+      "officialUrl": "参照した公式栄養成分ページのURL（任意）"
+    }
+  ]
+}
+
+厳守ルール:
+- 必ず公式サイト公表値を最優先で採用し、主力・定番メニューをバランスよく網羅すること。
+- 塩分は「食塩相当量 (g)」として小数第2位まで正確に記載（ナトリウムmg表記のみの場合は ナトリウム(mg) * 2.54 / 1000 で換算）。
+- 食物繊維 (fiberG) が公式非公開の場合は 0 を入れること。
+- 数値はすべて 0 以上の数値型にすること。`;
+
+const BULK_DOCUMENT_PARSE_PROMPT = `あなたは日本の食品・外食チェーンの公式栄養成分表（PDF・Webページ・画像・表テキスト）を高精度に構造化する専門アナリストです。
+提供された資料（PDF / HTML本文 / 画像 / 表テキスト / URL）に記載されているメニュー・商品の栄養成分を漏れなく抽出し、以下のJSON形式のみを出力してください（前置き・説明文・マークダウン記号は不要）。
+
+{
+  "items": [
+    {
+      "brand": "店名・メーカー名（資料から判明する正式名称または指定された店名）",
+      "name": "商品名・メニュー名（サイズ・味の違いがあれば含める）",
+      "amountLabel": "1食 / 1個 / 並盛 / Mサイズ 等の基準量",
+      "calories": 525,
+      "proteinG": 26.0,
+      "fatG": 28.3,
+      "carbsG": 41.8,
+      "saltG": 2.6,
+      "fiberG": 2.0
+    }
+  ]
+}
+
+厳守ルール:
+- 資料に実際に記載されている数値を忠実に読み取ること（創作しないこと）。
+- 商品数が多い場合でも可能な限り多く（最大60品程度まで）主要メニューを優先して抽出すること。
+- ナトリウム(mg)表記のみの場合は「食塩相当量(g) = ナトリウム(mg) * 2.54 / 1000」で小数第2位まで換算すること。
+- 炭水化物のみ記載で食物繊維が非記載の場合は fiberG を 0 にすること。糖質＋食物繊維が分かれている場合は carbsG に合計（炭水化物）を入れること。
+- 数値フィールドは必ず 0 以上の数値型にすること。`;
+
+function deduplicateEstimatedItems(items: AiEstimatedFoodItem[]): AiEstimatedFoodItem[] {
+  const seen = new Set<string>();
+  return items.filter((it) => {
+    const key = `${(it.brand || '').trim().toLowerCase()}__${it.name
+      .trim()
+      .replace(/[\s　]+/g, '')
+      .toLowerCase()}`;
+    if (!it.name.trim() || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/**
+ * PDF等のファイルを Base64 (プレフィックスなし) に変換（最大 12MB）
+ */
+export async function readFileAsBase64(
+  file: File,
+  maxBytes: number = 12 * 1024 * 1024
+): Promise<{ base64: string; mimeType: string }> {
+  if (file.size > maxBytes) {
+    throw new Error('ファイルサイズが大きすぎます（12MB以下のPDFまたは画像を指定してください）');
+  }
+  if (file.type.startsWith('image/')) {
+    const compressed = await compressImageForGemini(file, 1600, 0.85);
+    return { base64: compressed.base64, mimeType: compressed.mimeType };
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('ファイルの読み込みに失敗しました'));
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      const base64 = result.includes(',') ? result.split(',')[1] : result;
+      if (!base64) {
+        reject(new Error('ファイルの内容が空です'));
+        return;
+      }
+      resolve({
+        base64,
+        mimeType: file.type || 'application/pdf',
+      });
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+/**
+ * 案1用：指定した店名・ブランドの定番メニュー（15〜22品）をまとめてWeb取得
+ */
+export async function fetchStoreMenuBulkWithAI(params: {
+  storeOrBrand: string;
+  categoryHint?: string;
+  localApiKey?: string;
+  gasUrl?: string;
+  model?: string;
+}): Promise<WebNutritionSearchResult> {
+  const brand = (params.storeOrBrand || '').trim();
+  const categoryHint = (params.categoryHint || '').trim();
+  const model = normalizeGeminiModel(params.model);
+  const localApiKey = (params.localApiKey || '').trim();
+  const gasUrl = (params.gasUrl || '').trim();
+
+  if (!brand) {
+    throw new Error('店名・ブランド名を入力してください');
+  }
+
+  const queryLines = [`店名・ブランド名: ${brand}`];
+  if (categoryHint) {
+    queryLines.push(`重点カテゴリ: ${categoryHint}`);
+  }
+  const queryText = queryLines.join('\n');
+  const parts = [
+    { text: STORE_BULK_MENU_PROMPT },
+    { text: `調査対象:\n${queryText}` },
+  ];
+
+  if (localApiKey) {
+    try {
+      const res = await callDirectGeminiWithFallback({
+        apiKey: localApiKey,
+        preferredModel: model,
+        parts,
+        useWebSearch: true,
+        maxOutputTokens: 8192,
+      });
+      const items = deduplicateEstimatedItems(
+        normalizeAiItemsResponse(res.text, brand, res.groundingSources)
+      );
+      if (items.length === 0) {
+        throw new Error(`「${brand}」のメニュー情報を取得できませんでした`);
+      }
+      return {
+        items,
+        provider: 'local_key',
+        usedWebSearch: true,
+        groundingSources: res.groundingSources,
+      };
+    } catch (err: any) {
+      if (err?.httpCode === 400 || err?.httpCode === 403 || err?.httpCode === 429) {
+        const res = await callDirectGeminiWithFallback({
+          apiKey: localApiKey,
+          preferredModel: model,
+          parts,
+          useWebSearch: false,
+          maxOutputTokens: 8192,
+        });
+        const items = deduplicateEstimatedItems(normalizeAiItemsResponse(res.text, brand, []));
+        if (items.length === 0) {
+          throw new Error(`「${brand}」のメニュー情報を取得できませんでした`);
+        }
+        return {
+          items,
+          provider: 'local_key',
+          usedWebSearch: false,
+          groundingSources: [],
+          fallbackNotice: 'Web検索ツールが一時利用できなかったため、AI知識ベースで定番メニューを推定しました。',
+        };
+      }
+      throw err;
+    }
+  }
+
+  if (gasUrl) {
+    try {
+      const gasRes = await GasApiService.estimateNutritionViaGas(gasUrl, {
+        text: `調査対象:\n${queryText}`,
+        model,
+        prompt: STORE_BULK_MENU_PROMPT,
+        useWebSearch: true,
+        maxOutputTokens: 8192,
+      });
+      const groundingSources = gasRes.groundingSources || [];
+      const items = deduplicateEstimatedItems(
+        normalizeAiItemsResponse(gasRes.result, brand, groundingSources)
+      );
+      if (items.length === 0) {
+        throw new Error(`「${brand}」のメニュー情報を取得できませんでした`);
+      }
+      return {
+        items,
+        provider: 'gas_proxy',
+        usedWebSearch: true,
+        groundingSources,
+      };
+    } catch (err: any) {
+      if (err?.toolError || err?.httpCode === 400 || err?.httpCode === 403 || err?.httpCode === 429) {
+        const gasRes = await GasApiService.estimateNutritionViaGas(gasUrl, {
+          text: `調査対象:\n${queryText}`,
+          model,
+          prompt: STORE_BULK_MENU_PROMPT,
+          useWebSearch: false,
+          maxOutputTokens: 8192,
+        });
+        const items = deduplicateEstimatedItems(normalizeAiItemsResponse(gasRes.result, brand, []));
+        if (items.length === 0) {
+          throw new Error(`「${brand}」のメニュー情報を取得できませんでした`);
+        }
+        return {
+          items,
+          provider: 'gas_proxy',
+          usedWebSearch: false,
+          groundingSources: [],
+          fallbackNotice: 'Web検索ツールが一時利用できなかったため、AI知識ベースで定番メニューを推定しました。',
+        };
+      }
+      throw err;
+    }
+  }
+
+  throw new Error(
+    'Gemini APIキーが未設定です。「設定」タブでAPIキーを入力するか、GASのスクリプトプロパティに GEMINI_API_KEY を設定してください。'
+  );
+}
+
+/**
+ * 案3用：公式栄養成分ページ URL / PDF / 画像 / 表テキスト / 店名から一括取り込み
+ */
+export async function importNutritionBulkFromSource(params: {
+  mode: 'url' | 'file' | 'text' | 'store';
+  brand?: string;
+  categoryHint?: string;
+  url?: string;
+  fileBase64?: string;
+  fileMimeType?: string;
+  rawText?: string;
+  localApiKey?: string;
+  gasUrl?: string;
+  model?: string;
+}): Promise<WebNutritionSearchResult & { fetchMode?: string }> {
+  const brand = (params.brand || '').trim();
+  const categoryHint = (params.categoryHint || '').trim();
+  const url = (params.url || '').trim();
+  const rawText = (params.rawText || '').trim();
+  const fileBase64 = (params.fileBase64 || '').trim();
+  const fileMimeType = params.fileMimeType || 'application/pdf';
+  const model = normalizeGeminiModel(params.model);
+  const localApiKey = (params.localApiKey || '').trim();
+  const gasUrl = (params.gasUrl || '').trim();
+
+  if (params.mode === 'store') {
+    const res = await fetchStoreMenuBulkWithAI({
+      storeOrBrand: brand,
+      categoryHint,
+      localApiKey,
+      gasUrl,
+      model,
+    });
+    return { ...res, fetchMode: 'store_web_search' };
+  }
+
+  if (params.mode === 'url') {
+    if (!url || !/^https?:\/\//i.test(url)) {
+      throw new Error('http:// または https:// で始まる公式ページ / PDF のURLを入力してください');
+    }
+    // URL直接取得はブラウザのCORS制限を避けるためGAS経由を最優先する
+    if (gasUrl) {
+      const gasRes = await GasApiService.importNutritionBulkViaGas(gasUrl, {
+        url,
+        brand,
+        categoryHint,
+        model,
+        prompt: BULK_DOCUMENT_PARSE_PROMPT,
+      });
+      const sources = gasRes.groundingSources || [{ uri: url, title: brand ? `${brand} 公式栄養成分` : '公式ページ' }];
+      const items = deduplicateEstimatedItems(normalizeAiItemsResponse(gasRes.result, brand, sources));
+      if (items.length === 0) {
+        throw new Error('指定されたURLから栄養成分データを抽出できませんでした。PDFの直接アップロードまたは表テキストの貼り付けもお試しください。');
+      }
+      return {
+        items,
+        provider: 'gas_proxy',
+        usedWebSearch: true,
+        groundingSources: sources,
+        fetchMode: gasRes.fetchMode,
+      };
+    }
+
+    if (localApiKey) {
+      const parts = [
+        { text: BULK_DOCUMENT_PARSE_PROMPT },
+        {
+          text: [
+            brand ? `対象店舗・ブランド: ${brand}` : '',
+            categoryHint ? `対象カテゴリ: ${categoryHint}` : '',
+            `参照URL: ${url}`,
+            '上記URLの公式栄養成分ページをGoogle検索で調査し、掲載されているメニューの栄養成分を抽出してください。',
+          ]
+            .filter(Boolean)
+            .join('\n'),
+        },
+      ];
+      const res = await callDirectGeminiWithFallback({
+        apiKey: localApiKey,
+        preferredModel: model,
+        parts,
+        useWebSearch: true,
+        maxOutputTokens: 8192,
+      });
+      const sources = res.groundingSources.length > 0 ? res.groundingSources : [{ uri: url, title: brand || '公式ページ' }];
+      const items = deduplicateEstimatedItems(normalizeAiItemsResponse(res.text, brand, sources));
+      if (items.length === 0) {
+        throw new Error('指定されたURLから栄養成分データを抽出できませんでした。');
+      }
+      return {
+        items,
+        provider: 'local_key',
+        usedWebSearch: true,
+        groundingSources: sources,
+        fetchMode: 'web_search',
+      };
+    }
+  }
+
+  if (params.mode === 'file') {
+    if (!fileBase64) {
+      throw new Error('公式栄養成分PDFまたは画像ファイルを選択してください');
+    }
+    const parts: any[] = [
+      { text: BULK_DOCUMENT_PARSE_PROMPT },
+      {
+        text: [
+          brand ? `対象店舗・ブランド: ${brand}` : '',
+          categoryHint ? `対象カテゴリ: ${categoryHint}` : '',
+          '添付の栄養成分表（PDF/画像）に記載された全メニューの栄養成分を抽出してください。',
+        ]
+          .filter(Boolean)
+          .join('\n'),
+      },
+      {
+        inline_data: {
+          mime_type: fileMimeType,
+          data: fileBase64,
+        },
+      },
+    ];
+
+    if (localApiKey) {
+      const res = await callDirectGeminiWithFallback({
+        apiKey: localApiKey,
+        preferredModel: model,
+        parts,
+        useWebSearch: false,
+        maxOutputTokens: 8192,
+      });
+      const items = deduplicateEstimatedItems(normalizeAiItemsResponse(res.text, brand, []));
+      if (items.length === 0) {
+        throw new Error('ファイルから栄養成分表を読み取れませんでした。');
+      }
+      return {
+        items,
+        provider: 'local_key',
+        usedWebSearch: true,
+        groundingSources: [],
+        fetchMode: 'file',
+      };
+    }
+
+    if (gasUrl) {
+      const gasRes = await GasApiService.importNutritionBulkViaGas(gasUrl, {
+        fileBase64,
+        fileMimeType,
+        brand,
+        categoryHint,
+        model,
+        prompt: BULK_DOCUMENT_PARSE_PROMPT,
+      });
+      const items = deduplicateEstimatedItems(normalizeAiItemsResponse(gasRes.result, brand, []));
+      if (items.length === 0) {
+        throw new Error('ファイルから栄養成分表を読み取れませんでした。');
+      }
+      return {
+        items,
+        provider: 'gas_proxy',
+        usedWebSearch: true,
+        groundingSources: [],
+        fetchMode: 'file',
+      };
+    }
+  }
+
+  if (params.mode === 'text') {
+    if (!rawText) {
+      throw new Error('栄養成分表のテキストを貼り付けてください');
+    }
+    const parts: any[] = [
+      { text: BULK_DOCUMENT_PARSE_PROMPT },
+      {
+        text: [
+          brand ? `対象店舗・ブランド: ${brand}` : '',
+          categoryHint ? `対象カテゴリ: ${categoryHint}` : '',
+          `栄養成分表テキスト:\n${rawText.slice(0, 90000)}`,
+        ]
+          .filter(Boolean)
+          .join('\n'),
+      },
+    ];
+
+    if (localApiKey) {
+      const res = await callDirectGeminiWithFallback({
+        apiKey: localApiKey,
+        preferredModel: model,
+        parts,
+        useWebSearch: false,
+        maxOutputTokens: 8192,
+      });
+      const items = deduplicateEstimatedItems(normalizeAiItemsResponse(res.text, brand, []));
+      if (items.length === 0) {
+        throw new Error('テキストから栄養成分を読み取れませんでした。');
+      }
+      return {
+        items,
+        provider: 'local_key',
+        usedWebSearch: true,
+        groundingSources: [],
+        fetchMode: 'text',
+      };
+    }
+
+    if (gasUrl) {
+      const gasRes = await GasApiService.importNutritionBulkViaGas(gasUrl, {
+        rawText,
+        brand,
+        categoryHint,
+        model,
+        prompt: BULK_DOCUMENT_PARSE_PROMPT,
+      });
+      const items = deduplicateEstimatedItems(normalizeAiItemsResponse(gasRes.result, brand, []));
+      if (items.length === 0) {
+        throw new Error('テキストから栄養成分を読み取れませんでした。');
+      }
+      return {
+        items,
+        provider: 'gas_proxy',
+        usedWebSearch: true,
+        groundingSources: [],
+        fetchMode: 'text',
+      };
     }
   }
 
