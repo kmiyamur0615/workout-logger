@@ -410,7 +410,13 @@ export const GasApiService = {
       useWebSearch?: boolean;
       maxOutputTokens?: number;
     }
-  ): Promise<{ result: any; groundingSources?: { uri: string; title?: string }[] }> {
+  ): Promise<{
+    result: any;
+    groundingSources?: { uri: string; title?: string }[];
+    usedWebSearch?: boolean;
+    fallbackNotice?: string;
+    usedModel?: string;
+  }> {
     if (!gasUrl) {
       throw new Error('GAS Web App URLが設定されていません');
     }
@@ -420,17 +426,30 @@ export const GasApiService = {
       text: params.text || '',
       imageBase64: params.imageBase64 || '',
       imageMimeType: params.imageMimeType || 'image/jpeg',
-      model: params.model || 'gemini-flash-latest',
+      model: params.model || 'gemini-flash-lite-latest',
       prompt: params.prompt,
       useWebSearch: Boolean(params.useWebSearch),
       maxOutputTokens: params.maxOutputTokens || 0,
     };
 
-    const response = await fetch(gasUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(payload),
-    });
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 30000);
+    let response: Response;
+    try {
+      response = await fetch(gasUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+    } catch (err: any) {
+      if (err?.name === 'AbortError') {
+        throw new Error('AI解析がタイムアウトしました（30秒）。通信環境を確認してもう一度お試しください。');
+      }
+      throw new Error('AIサーバーへの接続に失敗しました。通信環境を確認して再度お試しください。');
+    } finally {
+      window.clearTimeout(timer);
+    }
 
     if (!response.ok) {
       throw new Error(`GAS通信エラー: HTTP ${response.status}`);
@@ -446,6 +465,9 @@ export const GasApiService = {
     return {
       result: resJson.result,
       groundingSources: Array.isArray(resJson.groundingSources) ? resJson.groundingSources : undefined,
+      usedWebSearch: typeof resJson.usedWebSearch === 'boolean' ? resJson.usedWebSearch : undefined,
+      fallbackNotice: typeof resJson.fallbackNotice === 'string' ? resJson.fallbackNotice : undefined,
+      usedModel: typeof resJson.usedModel === 'string' ? resJson.usedModel : undefined,
     };
   },
 
@@ -466,6 +488,8 @@ export const GasApiService = {
     result: any;
     groundingSources?: { uri: string; title?: string }[];
     fetchMode?: string;
+    usedWebSearch?: boolean;
+    fallbackNotice?: string;
   }> {
     if (!gasUrl) {
       throw new Error('GAS Web App URLが設定されていません');
@@ -479,15 +503,28 @@ export const GasApiService = {
       rawText: params.rawText || '',
       brand: params.brand || '',
       categoryHint: params.categoryHint || '',
-      model: params.model || 'gemini-flash-latest',
+      model: params.model || 'gemini-flash-lite-latest',
       prompt: params.prompt,
     };
 
-    const response = await fetch(gasUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(payload),
-    });
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 45000);
+    let response: Response;
+    try {
+      response = await fetch(gasUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+    } catch (err: any) {
+      if (err?.name === 'AbortError') {
+        throw new Error('一括取り込みがタイムアウトしました（45秒）。PDFサイズやURLを確認して再度お試しください。');
+      }
+      throw new Error('GASサーバーへの接続に失敗しました。通信環境を確認して再度お試しください。');
+    } finally {
+      window.clearTimeout(timer);
+    }
 
     if (!response.ok) {
       throw new Error(`GAS通信エラー: HTTP ${response.status}`);
@@ -504,6 +541,8 @@ export const GasApiService = {
       result: resJson.result,
       groundingSources: Array.isArray(resJson.groundingSources) ? resJson.groundingSources : undefined,
       fetchMode: resJson.fetchMode,
+      usedWebSearch: typeof resJson.usedWebSearch === 'boolean' ? resJson.usedWebSearch : undefined,
+      fallbackNotice: typeof resJson.fallbackNotice === 'string' ? resJson.fallbackNotice : undefined,
     };
   },
 };

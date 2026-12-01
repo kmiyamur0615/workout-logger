@@ -81,7 +81,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [cycleShortcut, setCycleShortcut] = useState(settings.cardioShortcuts?.cycle || 'CardioSync_Cycle');
   const [walkShortcut, setWalkShortcut] = useState(settings.cardioShortcuts?.walk || 'CardioSync_Walk');
   const [nutritionShortcutName, setNutritionShortcutName] = useState(settings.nutritionShortcutName || 'NutritionLoggerSync');
-  const [geminiModel, setGeminiModel] = useState(settings.geminiModel || 'gemini-flash-latest');
+  const [geminiModel, setGeminiModel] = useState(settings.geminiModel || 'gemini-flash-lite-latest');
   const [autoImportStoreMenu, setAutoImportStoreMenu] = useState(settings.autoImportStoreMenu !== false);
   const [geminiApiKey, setGeminiApiKey] = useState(() => StorageService.getGeminiApiKey());
   const [showApiKey, setShowApiKey] = useState(false);
@@ -209,7 +209,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         walk: walkShortcut.trim() || 'CardioSync_Walk',
       },
       nutritionShortcutName: nutritionShortcutName.trim() || 'NutritionLoggerSync',
-      geminiModel: geminiModel.trim() || 'gemini-flash-latest',
+      geminiModel: geminiModel.trim() || 'gemini-flash-lite-latest',
       autoImportStoreMenu,
       hapticsEnabled: hapticsEnabled,
     };
@@ -932,11 +932,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             onChange={(e) => setGeminiModel(e.target.value)}
             className="w-full bg-dark-800 border border-dark-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-violet-400 font-mono"
           >
-            <option value="gemini-flash-latest">gemini-flash-latest (最新Flash自動選択・推奨)</option>
-            <option value="gemini-flash-lite-latest">gemini-flash-lite-latest (最新Flash-Lite・混雑回避向け)</option>
-            <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (高速・軽量)</option>
+            <option value="gemini-flash-lite-latest">gemini-flash-lite-latest (最新Flash-Lite・高速安定・推奨)</option>
+            <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (超高速・軽量)</option>
+            <option value="gemini-flash-latest">gemini-flash-latest (標準Flash・混雑時自動切替)</option>
             <option value="gemini-3.8-flash">gemini-3.8-flash (バランス型)</option>
-            <option value="gemini-4-hydrogen">gemini-4-hydrogen (Gemini 4 Flash相当)</option>
           </select>
         </div>
 
@@ -991,7 +990,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold text-slate-300">アプリバージョン</span>
           <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-brand-neon/15 text-brand-neon font-bold">
-            v2.0 (27チェーンDB・自動一括追加・URL/PDF取込)
+            v2.0.1 (AI写真判定・検索の高速化・安定化)
           </span>
         </div>
         <p className="text-[10px] text-slate-400 leading-relaxed">

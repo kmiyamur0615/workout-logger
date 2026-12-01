@@ -1069,81 +1069,84 @@ export function App() {
       message: `「${brand}」の定番メニューを裏側で食品DBへ自動取得中...`,
     });
 
-    fetchStoreMenuBulkWithAI({
-      storeOrBrand: brand,
-      localApiKey: apiKey,
-      gasUrl,
-      model: currentSettings.geminiModel,
-    })
-      .then(res => {
-        const now = Date.now();
-        const nowIso = new Date().toISOString();
-        const existingMerged = StorageService.getMergedFoodMasters();
-        const existingKeys = new Set(
-          existingMerged
-            .filter(f => !f.isMealSet)
-            .map(f => `${norm(f.brand)}__${norm(f.name)}`)
-        );
-
-        const toSave: FoodMasterItem[] = [];
-        res.items.forEach((it, idx) => {
-          const cleanBrand = (it.brand || brand).trim();
-          const cleanName = (it.name || '').trim();
-          if (!cleanName) return;
-          const k = `${norm(cleanBrand)}__${norm(cleanName)}`;
-          if (existingKeys.has(k)) return;
-          existingKeys.add(k);
-          toSave.push({
-            id: `food-auto-${now}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
-            name: cleanName,
-            brand: cleanBrand,
-            amountLabel: it.amountLabel,
-            sourceUrl: it.sourceUrl || res.groundingSources[0]?.uri,
-            sourceTitle: it.sourceTitle || res.groundingSources[0]?.title,
-            isWebVerified: res.usedWebSearch,
-            calories: Math.round(it.calories),
-            proteinG: it.proteinG,
-            fatG: it.fatG,
-            carbsG: it.carbsG,
-            saltG: it.saltG,
-            fiberG: it.fiberG,
-            usageCount: 0,
-            updatedAt: nowIso,
-          });
-        });
-
-        if (toSave.length > 0) {
-          handleUpsertFoodMastersBatch(toSave);
-          setAutoImportToast({
-            status: 'done',
-            brand,
-            count: toSave.length,
-            message: `「${brand}」の定番メニュー ${toSave.length} 品を食品DBに自動追加しました`,
-          });
-        } else {
-          setAutoImportToast({
-            status: 'done',
-            brand,
-            count: 0,
-            message: `「${brand}」のメニューはすでに食品DBに登録済みです`,
-          });
-        }
-        autoImportTimerRef.current = window.setTimeout(() => {
-          setAutoImportToast(null);
-        }, 6500);
+    // 直前の1品検索と無料枠RPMが衝突しないよう 1.5秒 だけ間を空けて実行
+    window.setTimeout(() => {
+      fetchStoreMenuBulkWithAI({
+        storeOrBrand: brand,
+        localApiKey: apiKey,
+        gasUrl,
+        model: currentSettings.geminiModel,
       })
-      .catch(err => {
-        console.warn('店舗メニュー自動取得に失敗:', err);
-        autoImportedBrandsRef.current.delete(normBrand);
-        setAutoImportToast({
-          status: 'error',
-          brand,
-          message: `「${brand}」の定番メニュー自動取得をスキップしました（手動の一括取込から再試行できます）`,
+        .then(res => {
+          const now = Date.now();
+          const nowIso = new Date().toISOString();
+          const existingMerged = StorageService.getMergedFoodMasters();
+          const existingKeys = new Set(
+            existingMerged
+              .filter(f => !f.isMealSet)
+              .map(f => `${norm(f.brand)}__${norm(f.name)}`)
+          );
+
+          const toSave: FoodMasterItem[] = [];
+          res.items.forEach((it, idx) => {
+            const cleanBrand = (it.brand || brand).trim();
+            const cleanName = (it.name || '').trim();
+            if (!cleanName) return;
+            const k = `${norm(cleanBrand)}__${norm(cleanName)}`;
+            if (existingKeys.has(k)) return;
+            existingKeys.add(k);
+            toSave.push({
+              id: `food-auto-${now}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+              name: cleanName,
+              brand: cleanBrand,
+              amountLabel: it.amountLabel,
+              sourceUrl: it.sourceUrl || res.groundingSources[0]?.uri,
+              sourceTitle: it.sourceTitle || res.groundingSources[0]?.title,
+              isWebVerified: res.usedWebSearch,
+              calories: Math.round(it.calories),
+              proteinG: it.proteinG,
+              fatG: it.fatG,
+              carbsG: it.carbsG,
+              saltG: it.saltG,
+              fiberG: it.fiberG,
+              usageCount: 0,
+              updatedAt: nowIso,
+            });
+          });
+
+          if (toSave.length > 0) {
+            handleUpsertFoodMastersBatch(toSave);
+            setAutoImportToast({
+              status: 'done',
+              brand,
+              count: toSave.length,
+              message: `「${brand}」の定番メニュー ${toSave.length} 品を食品DBに自動追加しました`,
+            });
+          } else {
+            setAutoImportToast({
+              status: 'done',
+              brand,
+              count: 0,
+              message: `「${brand}」のメニューはすでに食品DBに登録済みです`,
+            });
+          }
+          autoImportTimerRef.current = window.setTimeout(() => {
+            setAutoImportToast(null);
+          }, 6500);
+        })
+        .catch(err => {
+          console.warn('店舗メニュー自動取得に失敗:', err);
+          autoImportedBrandsRef.current.delete(normBrand);
+          setAutoImportToast({
+            status: 'error',
+            brand,
+            message: `「${brand}」の定番メニュー自動取得をスキップしました（手動の一括取込から再試行できます）`,
+          });
+          autoImportTimerRef.current = window.setTimeout(() => {
+            setAutoImportToast(null);
+          }, 5500);
         });
-        autoImportTimerRef.current = window.setTimeout(() => {
-          setAutoImportToast(null);
-        }, 5500);
-      });
+    }, 1500);
   };
 
   // 減量・栄養目標保存

@@ -286,6 +286,16 @@ export const StorageService = {
       s.geminiModel = INITIAL_SETTINGS.geminiModel;
       changed = true;
     }
+    // 旧デフォルト(gemini-flash-latest)は高負荷/制限で遅延しやすいため、1回限り高速安定版(gemini-flash-lite-latest)へ自動移行
+    try {
+      if (!localStorage.getItem('wl_migrated_flash_lite_v1')) {
+        if (s.geminiModel === 'gemini-flash-latest' || s.geminiModel === 'gemini-3.8-flash') {
+          s.geminiModel = 'gemini-flash-lite-latest';
+          changed = true;
+        }
+        localStorage.setItem('wl_migrated_flash_lite_v1', '1');
+      }
+    } catch {}
     if (s.autoImportStoreMenu === undefined) {
       s.autoImportStoreMenu = true;
       changed = true;

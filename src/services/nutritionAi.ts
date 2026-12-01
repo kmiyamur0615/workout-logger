@@ -60,12 +60,13 @@ const NUTRITION_AI_PROMPT = `あなたは日本の栄養管理・筋トレ専門
 - 数値はすべて 0 以上の数値型にすること。`;
 
 /**
- * ブラウザ内 Canvas で画像を長辺最大 1024px・JPEG にリサイズ圧縮し Base64 (プレフィックスなし) を返す
+ * ブラウザ内 Canvas で画像を長辺最大 800px・JPEG にリサイズ圧縮し Base64 (プレフィックスなし) を返す
+ * （モバイル回線・GAS経由でのアップロード遅延を防ぐため、220KB超の場合は品質を自動調整）
  */
 export async function compressImageForGemini(
   file: File,
-  maxDimension: number = 1024,
-  quality: number = 0.82
+  maxDimension: number = 800,
+  quality: number = 0.72
 ): Promise<{ base64: string; mimeType: string; previewDataUrl: string }> {
   return new Promise((resolve, reject) => {
     const objectUrl = URL.createObjectURL(file);
@@ -95,8 +96,12 @@ export async function compressImageForGemini(
           return;
         }
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        const previewDataUrl = canvas.toDataURL('image/jpeg', quality);
-        const base64 = previewDataUrl.split(',')[1] || '';
+        let previewDataUrl = canvas.toDataURL('image/jpeg', quality);
+        let base64 = previewDataUrl.split(',')[1] || '';
+        if (base64.length > 220 * 1024 && quality > 0.6) {
+          previewDataUrl = canvas.toDataURL('image/jpeg', 0.6);
+          base64 = previewDataUrl.split(',')[1] || '';
+        }
         resolve({
           base64,
           mimeType: 'image/jpeg',
@@ -264,7 +269,7 @@ Google検索ツールを使って、ユーザーが指定した「店名・メ�
 - 公式サイトに食物繊維の記載がない場合は 0 または妥当な数値を入れ、fiberNote に「公式非公開」等と記載すること。
 - 数値フィールドは必ず 0 以上の数値型にすること。`;
 
-export const DEFAULT_GEMINI_MODEL = 'gemini-flash-latest';
+export const DEFAULT_GEMINI_MODEL = 'gemini-flash-lite-latest';
 
 const DEPRECATED_GEMINI_MODELS = new Set([
   'gemini-2.5-flash',
@@ -275,14 +280,49 @@ const DEPRECATED_GEMINI_MODELS = new Set([
 ]);
 
 const FALLBACK_GEMINI_MODELS = [
-  'gemini-flash-latest',
   'gemini-flash-lite-latest',
   'gemini-3.5-flash-lite',
+  'gemini-flash-latest',
   'gemini-3.8-flash',
-  'gemini-3.6-flash',
-  'gemini-3.1-flash-lite',
-  'gemini-4-hydrogen',
 ];
+
+const SESSION_HEALTH_KEYS = {
+  LAST_GOOD: 'wl_gemini_last_good_model',
+  BAD_PREFIX: 'wl_gemini_bad_model_',
+  SEARCH_BLOCKED_UNTIL: 'wl_gemini_search_blocked_until',
+};
+
+function readSessionValue(key: string): string | null {
+  try {
+    return typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(key) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSessionValue(key: string, val: string): void {
+  try {
+    if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(key, val);
+  } catch {}
+}
+
+function isModelCooledDownLocal(modelName: string): boolean {
+  const until = Number(readSessionValue(SESSION_HEALTH_KEYS.BAD_PREFIX + modelName) || '0');
+  return until > Date.now();
+}
+
+function markModelCooldownLocal(modelName: string, ttlMs: number): void {
+  writeSessionValue(SESSION_HEALTH_KEYS.BAD_PREFIX + modelName, String(Date.now() + ttlMs));
+}
+
+function isWebSearchBlockedLocal(): boolean {
+  const until = Number(readSessionValue(SESSION_HEALTH_KEYS.SEARCH_BLOCKED_UNTIL) || '0');
+  return until > Date.now();
+}
+
+function markWebSearchBlockedLocal(ttlMs: number = 15 * 60 * 1000): void {
+  writeSessionValue(SESSION_HEALTH_KEYS.SEARCH_BLOCKED_UNTIL, String(Date.now() + ttlMs));
+}
 
 export function normalizeGeminiModel(model?: string): string {
   const m = (model || '').trim();
@@ -406,15 +446,42 @@ async function callDirectGeminiWithFallback(params: {
   parts: any[];
   useWebSearch: boolean;
   maxOutputTokens?: number;
-}): Promise<{ text: string; groundingSources: GroundingSource[]; usedModel: string }> {
+}): Promise<{
+  text: string;
+  groundingSources: GroundingSource[];
+  usedModel: string;
+  usedWebSearch: boolean;
+  fallbackNotice?: string;
+}> {
   const primary = normalizeGeminiModel(params.preferredModel);
-  const candidates = Array.from(new Set([primary, ...FALLBACK_GEMINI_MODELS]));
-  const tried = new Set<string>();
-  const overloadedModels: string[] = [];
-  let lastError: any = null;
+  const cachedGood = readSessionValue(SESSION_HEALTH_KEYS.LAST_GOOD) || '';
 
-  const invokeModel = async (modelName: string) => {
-    tried.add(modelName);
+  const buildQueue = (preferGood: boolean): string[] => {
+    const raw: string[] = [];
+    if (cachedGood && !DEPRECATED_GEMINI_MODELS.has(cachedGood) && !isModelCooledDownLocal(cachedGood)) {
+      if (preferGood || isModelCooledDownLocal(primary)) {
+        raw.push(cachedGood);
+      }
+    }
+    raw.push(primary);
+    if (cachedGood && !DEPRECATED_GEMINI_MODELS.has(cachedGood)) {
+      raw.push(cachedGood);
+    }
+    raw.push(...FALLBACK_GEMINI_MODELS);
+
+    const healthy: string[] = [];
+    const cooled: string[] = [];
+    const seen = new Set<string>();
+    for (const m of raw) {
+      if (!m || seen.has(m)) continue;
+      seen.add(m);
+      if (isModelCooledDownLocal(m)) cooled.push(m);
+      else healthy.push(m);
+    }
+    return [...healthy, ...cooled].slice(0, 3);
+  };
+
+  const invokeModel = async (modelName: string, withWebSearch: boolean) => {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
       modelName
     )}:generateContent?key=${encodeURIComponent(params.apiKey)}`;
@@ -422,23 +489,38 @@ async function callDirectGeminiWithFallback(params: {
     const body: any = {
       contents: [{ parts: params.parts }],
       generationConfig: {
-        temperature: params.useWebSearch ? 0.1 : 0.2,
+        temperature: withWebSearch ? 0.1 : 0.2,
       },
     };
     if (params.maxOutputTokens && params.maxOutputTokens > 0) {
       body.generationConfig.maxOutputTokens = params.maxOutputTokens;
     }
-    if (params.useWebSearch) {
+    if (withWebSearch) {
       body.tools = [{ google_search: {} }];
     } else {
       body.generationConfig.responseMimeType = 'application/json';
     }
 
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
+    const controller = new AbortController();
+    const timer = typeof window !== 'undefined' ? window.setTimeout(() => controller.abort(), 25000) : null;
+    let response: Response;
+    try {
+      response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+    } catch (err: any) {
+      if (err?.name === 'AbortError') {
+        const timeoutErr: any = new Error('AI解析がタイムアウトしました（25秒）。通信環境を確認して再度お試しください。');
+        timeoutErr.httpCode = 504;
+        throw timeoutErr;
+      }
+      throw err;
+    } finally {
+      if (timer !== null) window.clearTimeout(timer);
+    }
 
     if (!response.ok) {
       const errBody = await response.text().catch(() => '');
@@ -453,61 +535,97 @@ async function callDirectGeminiWithFallback(params: {
     if (!candidateText) {
       throw new Error('Gemini APIから有効な応答が返されませんでした');
     }
+    writeSessionValue(SESSION_HEALTH_KEYS.LAST_GOOD, modelName);
     return {
       text: candidateText,
       groundingSources: extractGroundingSources(data),
       usedModel: modelName,
+      usedWebSearch: withWebSearch,
     };
   };
 
-  const tryModelList = async (list: string[]) => {
-    for (const modelName of list) {
+  let fallbackNotice: string | undefined;
+
+  // 1. Web検索モード時は最大1モデルのみ試行し、400/403/429制限なら15分キャッシュして即座に高速JSONモードへ切替
+  if (params.useWebSearch) {
+    if (isWebSearchBlockedLocal()) {
+      fallbackNotice = '現在Web検索グラウンディングがAPIプラン/クォータ制限中のため、高速AIモードで取得しました。数値をご確認ください。';
+    } else {
+      const searchModel = buildQueue(true)[0] || DEFAULT_GEMINI_MODEL;
       try {
-        return await invokeModel(modelName);
+        return await invokeModel(searchModel, true);
       } catch (err: any) {
-        lastError = err;
-        const msg = err?.rawBody || err?.message;
-        if (isToolSpecificError(err?.httpCode, msg, params.useWebSearch)) {
-          throw err;
+        if (err?.httpCode === 400 || err?.httpCode === 403 || err?.httpCode === 429) {
+          markWebSearchBlockedLocal();
+          fallbackNotice = 'Web検索ツールがAPIプラン/クォータ制限中のため、高速AIモードへ自動切替して取得しました。数値をご確認ください。';
+        } else {
+          markModelCooldownLocal(searchModel, err?.httpCode === 404 ? 60 * 60 * 1000 : 5 * 60 * 1000);
+          fallbackNotice = 'Web検索が一時利用できなかったため、高速AIモードで取得しました。数値をご確認ください。';
         }
-        if (isModelOverloadedError(err?.httpCode, msg, params.useWebSearch)) {
-          if (!overloadedModels.includes(modelName)) {
-            overloadedModels.push(modelName);
-          }
-          continue;
-        }
-        if (isModelUnavailableError(err?.httpCode, msg, params.useWebSearch)) {
-          continue;
-        }
-        throw err;
       }
     }
-    return null;
-  };
-
-  const firstPass = await tryModelList(candidates);
-  if (firstPass) return firstPass;
-
-  // 静的候補がすべて404/高負荷だった場合、APIキーで利用可能なモデルを動的取得して順番に試行
-  const discovered = await discoverAvailableGeminiModels(params.apiKey, tried, 4);
-  if (discovered.length > 0) {
-    const secondPass = await tryModelList(discovered);
-    if (secondPass) return secondPass;
   }
 
-  // 全モデルが高負荷(503等)だった場合のみ、1.2秒待って最優先モデルを1回リトライ
-  if (overloadedModels.length > 0) {
-    await new Promise((resolve) => setTimeout(resolve, 1200));
+  // 2. 高速JSONモード（最大3候補、全404時のみ動的モデル探索）
+  const queue = buildQueue(false);
+  const tried = new Set<string>();
+  let lastError: any = null;
+  let all404 = true;
+  let retry503Model = '';
+
+  for (const modelName of queue) {
+    tried.add(modelName);
     try {
-      return await invokeModel(overloadedModels[0]);
+      const res = await invokeModel(modelName, false);
+      return { ...res, fallbackNotice };
+    } catch (err: any) {
+      lastError = err;
+      const msg = err?.rawBody || err?.message;
+      if (isModelUnavailableError(err?.httpCode, msg, false)) {
+        markModelCooldownLocal(modelName, 60 * 60 * 1000);
+        continue;
+      }
+      all404 = false;
+      if (isModelOverloadedError(err?.httpCode, msg, false)) {
+        markModelCooldownLocal(modelName, 5 * 60 * 1000);
+        if (err?.httpCode === 503 && !retry503Model) {
+          retry503Model = modelName;
+        }
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  if (all404) {
+    const discovered = await discoverAvailableGeminiModels(params.apiKey, tried, 1);
+    if (discovered[0]) {
+      const res = await invokeModel(discovered[0], false);
+      return { ...res, fallbackNotice };
+    }
+  }
+
+  if (retry503Model && lastError?.httpCode === 503) {
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    try {
+      const res = await invokeModel(retry503Model, false);
+      return { ...res, fallbackNotice };
     } catch (err: any) {
       lastError = err;
     }
   }
 
-  if (lastError && isModelOverloadedError(lastError?.httpCode, lastError?.rawBody || lastError?.message, params.useWebSearch)) {
+  if (lastError?.httpCode === 429) {
     const friendly: any = new Error(
-      `Geminiサーバーが一時的に混雑しています（高負荷）。数秒後にもう一度お試しいただくか、「設定」タブで使用モデルを変更してください。(${lastError?.httpCode || '503'})`
+      'Gemini APIの利用枠（リクエスト上限）に達しています。1分ほど待ってから再度お試しください。(HTTP 429)'
+    );
+    friendly.httpCode = 429;
+    throw friendly;
+  }
+
+  if (lastError && isModelOverloadedError(lastError?.httpCode, lastError?.rawBody || lastError?.message, false)) {
+    const friendly: any = new Error(
+      `Geminiサーバーが一時的に混雑しています。数秒後にもう一度お試しください。(${lastError?.httpCode || '503'})`
     );
     friendly.httpCode = lastError?.httpCode;
     friendly.rawBody = lastError?.rawBody;
@@ -621,89 +739,44 @@ export async function searchWebNutritionWithAI(params: {
   ];
 
   if (localApiKey) {
-    try {
-      const res = await callDirectGeminiWithFallback({
-        apiKey: localApiKey,
-        preferredModel: model,
-        parts: searchParts,
-        useWebSearch: true,
-      });
-      const items = normalizeAiItemsResponse(res.text, brand, res.groundingSources);
-      if (items.length === 0) {
-        throw new Error('該当する商品の栄養情報が見つかりませんでした。商品名を具体的にして再試行してください。');
-      }
-      return {
-        items,
-        provider: 'local_key',
-        usedWebSearch: true,
-        groundingSources: res.groundingSources,
-      };
-    } catch (err: any) {
-      // Google検索グラウンディング非対応・制限時のみ通常推定へ自動フォールバック
-      if (err?.httpCode === 400 || err?.httpCode === 403 || err?.httpCode === 429) {
-        const res = await callDirectGeminiWithFallback({
-          apiKey: localApiKey,
-          preferredModel: model,
-          parts: searchParts,
-          useWebSearch: false,
-        });
-        const items = normalizeAiItemsResponse(res.text, brand, []);
-        if (items.length === 0) {
-          throw new Error('該当する商品の栄養情報が見つかりませんでした。商品名を具体的にして再試行してください。');
-        }
-        return {
-          items,
-          provider: 'local_key',
-          usedWebSearch: false,
-          groundingSources: [],
-          fallbackNotice: 'Web検索ツールが一時利用できなかったため、AI知識ベースで推定しました。数値をご確認ください。',
-        };
-      }
-      throw err;
+    const res = await callDirectGeminiWithFallback({
+      apiKey: localApiKey,
+      preferredModel: model,
+      parts: searchParts,
+      useWebSearch: true,
+    });
+    const items = normalizeAiItemsResponse(res.text, brand, res.groundingSources);
+    if (items.length === 0) {
+      throw new Error('該当する商品の栄養情報が見つかりませんでした。商品名を具体的にして再試行してください。');
     }
+    return {
+      items,
+      provider: 'local_key',
+      usedWebSearch: res.usedWebSearch,
+      groundingSources: res.groundingSources,
+      fallbackNotice: res.fallbackNotice,
+    };
   }
 
   if (gasUrl) {
-    try {
-      const gasRes = await GasApiService.estimateNutritionViaGas(gasUrl, {
-        text: `検索対象:\n${queryText}`,
-        model,
-        prompt: WEB_NUTRITION_SEARCH_PROMPT,
-        useWebSearch: true,
-      });
-      const groundingSources = gasRes.groundingSources || [];
-      const items = normalizeAiItemsResponse(gasRes.result, brand, groundingSources);
-      if (items.length === 0) {
-        throw new Error('該当する商品の栄養情報が見つかりませんでした。');
-      }
-      return {
-        items,
-        provider: 'gas_proxy',
-        usedWebSearch: true,
-        groundingSources,
-      };
-    } catch (err: any) {
-      if (err?.toolError || err?.httpCode === 400 || err?.httpCode === 403 || err?.httpCode === 429) {
-        const gasRes = await GasApiService.estimateNutritionViaGas(gasUrl, {
-          text: `検索対象:\n${queryText}`,
-          model,
-          prompt: WEB_NUTRITION_SEARCH_PROMPT,
-          useWebSearch: false,
-        });
-        const items = normalizeAiItemsResponse(gasRes.result, brand, []);
-        if (items.length === 0) {
-          throw new Error('該当する商品の栄養情報が見つかりませんでした。');
-        }
-        return {
-          items,
-          provider: 'gas_proxy',
-          usedWebSearch: false,
-          groundingSources: [],
-          fallbackNotice: 'Web検索ツールが一時利用できなかったため、AI知識ベースで推定しました。数値をご確認ください。',
-        };
-      }
-      throw err;
+    const gasRes = await GasApiService.estimateNutritionViaGas(gasUrl, {
+      text: `検索対象:\n${queryText}`,
+      model,
+      prompt: WEB_NUTRITION_SEARCH_PROMPT,
+      useWebSearch: true,
+    });
+    const groundingSources = gasRes.groundingSources || [];
+    const items = normalizeAiItemsResponse(gasRes.result, brand, groundingSources);
+    if (items.length === 0) {
+      throw new Error('該当する商品の栄養情報が見つかりませんでした。');
     }
+    return {
+      items,
+      provider: 'gas_proxy',
+      usedWebSearch: gasRes.usedWebSearch ?? groundingSources.length > 0,
+      groundingSources,
+      fallbackNotice: gasRes.fallbackNotice,
+    };
   }
 
   throw new Error(
@@ -840,96 +913,50 @@ export async function fetchStoreMenuBulkWithAI(params: {
   ];
 
   if (localApiKey) {
-    try {
-      const res = await callDirectGeminiWithFallback({
-        apiKey: localApiKey,
-        preferredModel: model,
-        parts,
-        useWebSearch: true,
-        maxOutputTokens: 8192,
-      });
-      const items = deduplicateEstimatedItems(
-        normalizeAiItemsResponse(res.text, brand, res.groundingSources)
-      );
-      if (items.length === 0) {
-        throw new Error(`「${brand}」のメニュー情報を取得できませんでした`);
-      }
-      return {
-        items,
-        provider: 'local_key',
-        usedWebSearch: true,
-        groundingSources: res.groundingSources,
-      };
-    } catch (err: any) {
-      if (err?.httpCode === 400 || err?.httpCode === 403 || err?.httpCode === 429) {
-        const res = await callDirectGeminiWithFallback({
-          apiKey: localApiKey,
-          preferredModel: model,
-          parts,
-          useWebSearch: false,
-          maxOutputTokens: 8192,
-        });
-        const items = deduplicateEstimatedItems(normalizeAiItemsResponse(res.text, brand, []));
-        if (items.length === 0) {
-          throw new Error(`「${brand}」のメニュー情報を取得できませんでした`);
-        }
-        return {
-          items,
-          provider: 'local_key',
-          usedWebSearch: false,
-          groundingSources: [],
-          fallbackNotice: 'Web検索ツールが一時利用できなかったため、AI知識ベースで定番メニューを推定しました。',
-        };
-      }
-      throw err;
+    const res = await callDirectGeminiWithFallback({
+      apiKey: localApiKey,
+      preferredModel: model,
+      parts,
+      useWebSearch: true,
+      maxOutputTokens: 8192,
+    });
+    const items = deduplicateEstimatedItems(
+      normalizeAiItemsResponse(res.text, brand, res.groundingSources)
+    );
+    if (items.length === 0) {
+      throw new Error(`「${brand}」のメニュー情報を取得できませんでした`);
     }
+    return {
+      items,
+      provider: 'local_key',
+      usedWebSearch: res.usedWebSearch,
+      groundingSources: res.groundingSources,
+      fallbackNotice: res.fallbackNotice,
+    };
   }
 
   if (gasUrl) {
-    try {
-      const gasRes = await GasApiService.estimateNutritionViaGas(gasUrl, {
-        text: `調査対象:\n${queryText}`,
-        model,
-        prompt: STORE_BULK_MENU_PROMPT,
-        useWebSearch: true,
-        maxOutputTokens: 8192,
-      });
-      const groundingSources = gasRes.groundingSources || [];
-      const items = deduplicateEstimatedItems(
-        normalizeAiItemsResponse(gasRes.result, brand, groundingSources)
-      );
-      if (items.length === 0) {
-        throw new Error(`「${brand}」のメニュー情報を取得できませんでした`);
-      }
-      return {
-        items,
-        provider: 'gas_proxy',
-        usedWebSearch: true,
-        groundingSources,
-      };
-    } catch (err: any) {
-      if (err?.toolError || err?.httpCode === 400 || err?.httpCode === 403 || err?.httpCode === 429) {
-        const gasRes = await GasApiService.estimateNutritionViaGas(gasUrl, {
-          text: `調査対象:\n${queryText}`,
-          model,
-          prompt: STORE_BULK_MENU_PROMPT,
-          useWebSearch: false,
-          maxOutputTokens: 8192,
-        });
-        const items = deduplicateEstimatedItems(normalizeAiItemsResponse(gasRes.result, brand, []));
-        if (items.length === 0) {
-          throw new Error(`「${brand}」のメニュー情報を取得できませんでした`);
-        }
-        return {
-          items,
-          provider: 'gas_proxy',
-          usedWebSearch: false,
-          groundingSources: [],
-          fallbackNotice: 'Web検索ツールが一時利用できなかったため、AI知識ベースで定番メニューを推定しました。',
-        };
-      }
-      throw err;
+    const gasRes = await GasApiService.estimateNutritionViaGas(gasUrl, {
+      text: `調査対象:\n${queryText}`,
+      model,
+      prompt: STORE_BULK_MENU_PROMPT,
+      useWebSearch: true,
+      maxOutputTokens: 8192,
+    });
+    const groundingSources = gasRes.groundingSources || [];
+    const items = deduplicateEstimatedItems(
+      normalizeAiItemsResponse(gasRes.result, brand, groundingSources)
+    );
+    if (items.length === 0) {
+      throw new Error(`「${brand}」のメニュー情報を取得できませんでした`);
     }
+    return {
+      items,
+      provider: 'gas_proxy',
+      usedWebSearch: gasRes.usedWebSearch ?? groundingSources.length > 0,
+      groundingSources,
+      fallbackNotice: gasRes.fallbackNotice,
+    };
   }
 
   throw new Error(

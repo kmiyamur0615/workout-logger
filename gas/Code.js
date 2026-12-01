@@ -1557,7 +1557,7 @@ function htmlToCompactTextGAS(html) {
 }
 
 /**
- * Gemini API 呼び出し共通ヘルパー（モデル自動フォールバック・高負荷リトライ・動的モデル取得）
+ * Gemini API 呼び出し共通ヘルパー（高速モデル優先・健全性キャッシュ・Web検索即時フォールバック）
  */
 function runGeminiRequestGAS(apiKey, rawModelInput, parts, useWebSearch, maxOutputTokens) {
   const DEPRECATED_MODELS = {
@@ -1567,63 +1567,150 @@ function runGeminiRequestGAS(apiKey, rawModelInput, parts, useWebSearch, maxOutp
     'gemini-1.5-flash': true,
     'gemini-1.5-pro': true
   };
+  const FAST_CANDIDATES = [
+    'gemini-flash-lite-latest',
+    'gemini-3.5-flash-lite',
+    'gemini-flash-latest',
+    'gemini-3.8-flash'
+  ];
+
+  let scriptCache = null;
+  try {
+    scriptCache = CacheService.getScriptCache();
+  } catch (_) {}
+
+  function cacheGet(key) {
+    try {
+      return scriptCache ? scriptCache.get(key) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+  function cachePut(key, val, ttlSec) {
+    try {
+      if (scriptCache) scriptCache.put(key, String(val), ttlSec);
+    } catch (_) {}
+  }
+
   const rawModel = String(rawModelInput || '').trim();
-  const primaryModel = (!rawModel || DEPRECATED_MODELS[rawModel]) ? 'gemini-flash-latest' : rawModel;
+  const primaryModel = (!rawModel || DEPRECATED_MODELS[rawModel]) ? 'gemini-flash-lite-latest' : rawModel;
 
-  const geminiBody = {
-    contents: [{ parts: parts }],
-    generationConfig: {
-      temperature: useWebSearch ? 0.1 : 0.2
+  function buildCandidateQueue(preferFastest) {
+    const cachedGood = cacheGet('GEMINI_LAST_GOOD_MODEL') || '';
+    const rawList = [];
+    // 前回成功した健全モデルがあれば最優先（指定モデルがクールダウン中のとき・Web検索時）
+    if (cachedGood && !DEPRECATED_MODELS[cachedGood] && !cacheGet('GEMINI_BAD_' + cachedGood)) {
+      if (preferFastest || cacheGet('GEMINI_BAD_' + primaryModel)) {
+        rawList.push(cachedGood);
+      }
     }
-  };
-  if (maxOutputTokens && maxOutputTokens > 0) {
-    geminiBody.generationConfig.maxOutputTokens = maxOutputTokens;
-  }
-  if (useWebSearch) {
-    geminiBody.tools = [{ google_search: {} }];
-  } else {
-    geminiBody.generationConfig.responseMimeType = 'application/json';
-  }
-
-  function isToolSpecificGAS(httpCode, bodyStr) {
-    if (!useWebSearch) return false;
-    const lower = String(bodyStr || '').toLowerCase();
-    if (
-      lower.indexOf('google_search') >= 0 ||
-      lower.indexOf('search grounding') >= 0 ||
-      lower.indexOf('grounding') >= 0 ||
-      lower.indexOf('tool use') >= 0 ||
-      lower.indexOf('tools is not supported') >= 0
-    ) {
-      return true;
+    rawList.push(primaryModel);
+    if (cachedGood && !DEPRECATED_MODELS[cachedGood]) {
+      rawList.push(cachedGood);
     }
-    return httpCode === 400 && lower.indexOf('tool') >= 0;
+    for (let i = 0; i < FAST_CANDIDATES.length; i++) {
+      rawList.push(FAST_CANDIDATES[i]);
+    }
+
+    const healthy = [];
+    const cooled = [];
+    const seen = {};
+    for (let i = 0; i < rawList.length; i++) {
+      const m = rawList[i];
+      if (!m || seen[m]) continue;
+      seen[m] = true;
+      if (cacheGet('GEMINI_BAD_' + m)) {
+        cooled.push(m);
+      } else {
+        healthy.push(m);
+      }
+    }
+    // 健全なモデルがあれば最大3件だけ試す。全滅していればクールダウン済みから上位2件を試す
+    const merged = healthy.length > 0 ? healthy.concat(cooled) : cooled;
+    return merged.slice(0, 3);
   }
 
-  function isModelOverloadedGAS(httpCode, bodyStr) {
-    if (isToolSpecificGAS(httpCode, bodyStr)) return false;
-    if (httpCode === 503 || httpCode === 500 || httpCode === 502 || httpCode === 504) return true;
-    const lower = String(bodyStr || '').toLowerCase();
-    return (
-      lower.indexOf('high demand') >= 0 ||
-      lower.indexOf('overloaded') >= 0 ||
-      lower.indexOf('temporarily unavailable') >= 0 ||
-      lower.indexOf('service unavailable') >= 0 ||
-      lower.indexOf('try again later') >= 0 ||
-      (httpCode === 429 && lower.indexOf('limit: 0') < 0)
-    );
+  function executeOnce(modelName, withWebSearch) {
+    const geminiBody = {
+      contents: [{ parts: parts }],
+      generationConfig: {
+        temperature: withWebSearch ? 0.1 : 0.2
+      }
+    };
+    if (maxOutputTokens && maxOutputTokens > 0) {
+      geminiBody.generationConfig.maxOutputTokens = maxOutputTokens;
+    }
+    if (withWebSearch) {
+      geminiBody.tools = [{ google_search: {} }];
+    } else {
+      geminiBody.generationConfig.responseMimeType = 'application/json';
+    }
+    const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelName) + ':generateContent?key=' + encodeURIComponent(apiKey);
+    const res = UrlFetchApp.fetch(endpoint, {
+      method: 'post',
+      contentType: 'application/json',
+      muteHttpExceptions: true,
+      payload: JSON.stringify(geminiBody)
+    });
+    return {
+      code: res.getResponseCode(),
+      bodyText: res.getContentText()
+    };
   }
 
-  function isModelUnavailableGAS(httpCode, bodyStr) {
+  function parseSuccessResponse(bodyText, usedModel, usedSearchFlag, fallbackNotice) {
+    const parsed = JSON.parse(bodyText);
+    const rawParts = parsed && parsed.candidates && parsed.candidates[0] && parsed.candidates[0].content && Array.isArray(parsed.candidates[0].content.parts)
+      ? parsed.candidates[0].content.parts
+      : [];
+    const candidateText = rawParts
+      .filter(function(p) { return p && typeof p.text === 'string' && !p.thought; })
+      .map(function(p) { return p.text; })
+      .join('\n')
+      .trim();
+
+    if (!candidateText) {
+      return {
+        status: 'error',
+        usedModel: usedModel,
+        message: 'Gemini APIから有効な推定結果が返されませんでした'
+      };
+    }
+
+    const groundingSources = [];
+    const chunks = parsed && parsed.candidates && parsed.candidates[0] && parsed.candidates[0].groundingMetadata && Array.isArray(parsed.candidates[0].groundingMetadata.groundingChunks)
+      ? parsed.candidates[0].groundingMetadata.groundingChunks
+      : [];
+    const seenUrls = {};
+    for (let i = 0; i < chunks.length; i++) {
+      const w = chunks[i] && chunks[i].web;
+      if (w && w.uri && !seenUrls[w.uri]) {
+        seenUrls[w.uri] = true;
+        groundingSources.push({
+          uri: String(w.uri),
+          title: w.title ? String(w.title) : ''
+        });
+      }
+    }
+
+    const out = {
+      status: 'success',
+      result: candidateText,
+      usedModel: usedModel,
+      usedWebSearch: usedSearchFlag,
+      groundingSources: groundingSources
+    };
+    if (fallbackNotice) {
+      out.fallbackNotice = fallbackNotice;
+    }
+    return out;
+  }
+
+  function isNotFoundOrDeprecated(httpCode, bodyStr) {
     if (httpCode === 404) return true;
-    if (isToolSpecificGAS(httpCode, bodyStr)) return false;
     const lower = String(bodyStr || '').toLowerCase();
-    if (!useWebSearch && httpCode === 429 && lower.indexOf('limit: 0') >= 0) {
-      return true;
-    }
     return (
       lower.indexOf('not found') >= 0 ||
-      lower.indexOf('not available') >= 0 ||
       lower.indexOf('no longer available') >= 0 ||
       lower.indexOf('deprecated') >= 0 ||
       lower.indexOf('not supported for generatecontent') >= 0 ||
@@ -1631,17 +1718,30 @@ function runGeminiRequestGAS(apiKey, rawModelInput, parts, useWebSearch, maxOutp
     );
   }
 
-  function discoverFallbackModelsGAS(triedMap, limit) {
+  function isTransientOrQuota(httpCode, bodyStr) {
+    if (httpCode === 503 || httpCode === 500 || httpCode === 502 || httpCode === 504 || httpCode === 429) {
+      return true;
+    }
+    const lower = String(bodyStr || '').toLowerCase();
+    return (
+      lower.indexOf('high demand') >= 0 ||
+      lower.indexOf('overloaded') >= 0 ||
+      lower.indexOf('temporarily unavailable') >= 0 ||
+      lower.indexOf('resource_exhausted') >= 0
+    );
+  }
+
+  function discoverOneFallbackModelGAS(triedMap) {
     const excludedKw = [
       'embedding', 'tts', 'image', 'audio', 'veo', 'imagen',
-      'robotics', 'computer-use', 'learnlm', 'gemma', 'live', 'aqa'
+      'robotics', 'computer-use', 'learnlm', 'gemma', 'live', 'aqa', 'omni'
     ];
     try {
       const listRes = UrlFetchApp.fetch(
         'https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(apiKey),
         { method: 'get', muteHttpExceptions: true }
       );
-      if (listRes.getResponseCode() !== 200) return [];
+      if (listRes.getResponseCode() !== 200) return '';
       const listJson = JSON.parse(listRes.getContentText());
       const models = Array.isArray(listJson.models) ? listJson.models : [];
       const usable = [];
@@ -1660,161 +1760,136 @@ function runGeminiRequestGAS(apiKey, rawModelInput, parts, useWebSearch, maxOutp
             break;
           }
         }
-        if (!skip) {
-          usable.push(shortName);
-        }
-      }
-      function scoreModel(name) {
-        if (name.indexOf('flash-lite') >= 0) return 300;
-        if (name.indexOf('flash') >= 0) return 200;
-        if (name.indexOf('hydrogen') >= 0) return 150;
-        return 100;
+        if (!skip) usable.push(shortName);
       }
       usable.sort(function(a, b) {
-        const diff = scoreModel(b) - scoreModel(a);
-        if (diff !== 0) return diff;
+        const sa = a.indexOf('flash-lite') >= 0 ? 300 : (a.indexOf('flash') >= 0 ? 200 : 100);
+        const sb = b.indexOf('flash-lite') >= 0 ? 300 : (b.indexOf('flash') >= 0 ? 200 : 100);
+        if (sb !== sa) return sb - sa;
         return a < b ? 1 : (a > b ? -1 : 0);
       });
-      return usable.slice(0, limit || 4);
+      return usable[0] || '';
     } catch (_) {
-      return [];
+      return '';
     }
   }
 
-  const candidateModels = [
-    primaryModel,
-    'gemini-flash-latest',
-    'gemini-flash-lite-latest',
-    'gemini-3.5-flash-lite',
-    'gemini-3.8-flash',
-    'gemini-3.6-flash',
-    'gemini-3.1-flash-lite',
-    'gemini-4-hydrogen'
-  ];
+  // 1. Web検索モードが要求された場合：
+  // 無料枠等で Google検索グラウンディングが制限(400/403/429)される場合は総当たりせず即座に高速JSONモードへ切替
+  let effectiveWebSearch = Boolean(useWebSearch);
+  let webFallbackNotice = '';
+
+  if (effectiveWebSearch) {
+    if (cacheGet('GEMINI_WEB_SEARCH_BLOCKED') === '1') {
+      effectiveWebSearch = false;
+      webFallbackNotice = '現在Web検索グラウンディングがAPIプラン/クォータ制限中のため、高速AIモードで取得しました。数値をご確認ください。';
+    } else {
+      const searchCandidates = buildCandidateQueue(true);
+      const searchModel = searchCandidates[0] || 'gemini-flash-lite-latest';
+      const searchRes = executeOnce(searchModel, true);
+      if (searchRes.code >= 200 && searchRes.code < 300) {
+        cachePut('GEMINI_LAST_GOOD_MODEL', searchModel, 1800);
+        return parseSuccessResponse(searchRes.bodyText, searchModel, true, '');
+      }
+      if (searchRes.code === 400 || searchRes.code === 403 || searchRes.code === 429) {
+        // 無料枠制限・ツール非対応を15分キャッシュし、同一リクエスト内で即座に通常JSONモードへ切替
+        cachePut('GEMINI_WEB_SEARCH_BLOCKED', '1', 900);
+        effectiveWebSearch = false;
+        webFallbackNotice = 'Web検索ツールがAPIプラン/クォータ制限中のため、高速AIモードへ自動切替して取得しました。数値をご確認ください。';
+      } else if (isNotFoundOrDeprecated(searchRes.code, searchRes.bodyText)) {
+        cachePut('GEMINI_BAD_' + searchModel, '404', 3600);
+        effectiveWebSearch = false;
+        webFallbackNotice = 'Web検索ツールが一時利用できなかったため、高速AIモードで取得しました。数値をご確認ください。';
+      } else {
+        // 503等の一時高負荷時は1つ別モデルでWeb検索を試さず、高速JSONモードへ自動フォールバック
+        cachePut('GEMINI_BAD_' + searchModel, String(searchRes.code), 300);
+        effectiveWebSearch = false;
+        webFallbackNotice = 'Web検索サーバーが混雑していたため、高速AIモードで取得しました。数値をご確認ください。';
+      }
+    }
+  }
+
+  // 2. 高速JSONモード（写真判定・テキスト推定・Web検索フォールバック共通）
+  const queue = buildCandidateQueue(false);
   const triedModels = {};
-  const overloadedModels = [];
   let code = 0;
   let bodyText = '';
-  let usedModel = primaryModel;
-  let succeeded = false;
-  let stoppedOnNonFallbackError = false;
+  let usedModel = queue[0] || primaryModel;
+  let all404 = true;
+  let retry503Model = '';
 
-  function tryCandidateListGAS(list) {
-    for (let idx = 0; idx < list.length; idx++) {
-      const mName = list[idx];
-      if (!mName || triedModels[mName]) continue;
-      triedModels[mName] = true;
-      usedModel = mName;
-      const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(mName) + ':generateContent?key=' + encodeURIComponent(apiKey);
-      const res = UrlFetchApp.fetch(endpoint, {
-        method: 'post',
-        contentType: 'application/json',
-        muteHttpExceptions: true,
-        payload: JSON.stringify(geminiBody)
-      });
-      code = res.getResponseCode();
-      bodyText = res.getContentText();
-      if (code >= 200 && code < 300) {
-        succeeded = true;
-        return;
-      }
-      if (isToolSpecificGAS(code, bodyText)) {
-        stoppedOnNonFallbackError = true;
-        return;
-      }
-      if (isModelOverloadedGAS(code, bodyText)) {
-        if (overloadedModels.indexOf(mName) < 0) {
-          overloadedModels.push(mName);
-        }
-        continue;
-      }
-      if (isModelUnavailableGAS(code, bodyText)) {
-        continue;
-      }
-      stoppedOnNonFallbackError = true;
-      return;
-    }
-  }
+  for (let idx = 0; idx < queue.length; idx++) {
+    const mName = queue[idx];
+    if (!mName || triedModels[mName]) continue;
+    triedModels[mName] = true;
+    usedModel = mName;
 
-  tryCandidateListGAS(candidateModels);
+    const r = executeOnce(mName, false);
+    code = r.code;
+    bodyText = r.bodyText;
 
-  if (!succeeded && !stoppedOnNonFallbackError) {
-    const discoveredList = discoverFallbackModelsGAS(triedModels, 4);
-    if (discoveredList.length > 0) {
-      tryCandidateListGAS(discoveredList);
-    }
-  }
-
-  if (!succeeded && !stoppedOnNonFallbackError && overloadedModels.length > 0) {
-    Utilities.sleep(1200);
-    const retryModel = overloadedModels[0];
-    usedModel = retryModel;
-    const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(retryModel) + ':generateContent?key=' + encodeURIComponent(apiKey);
-    const res = UrlFetchApp.fetch(endpoint, {
-      method: 'post',
-      contentType: 'application/json',
-      muteHttpExceptions: true,
-      payload: JSON.stringify(geminiBody)
-    });
-    code = res.getResponseCode();
-    bodyText = res.getContentText();
     if (code >= 200 && code < 300) {
-      succeeded = true;
+      cachePut('GEMINI_LAST_GOOD_MODEL', mName, 1800);
+      return parseSuccessResponse(bodyText, mName, false, webFallbackNotice);
+    }
+
+    if (isNotFoundOrDeprecated(code, bodyText)) {
+      cachePut('GEMINI_BAD_' + mName, '404', 3600);
+      continue;
+    }
+
+    all404 = false;
+    if (isTransientOrQuota(code, bodyText)) {
+      cachePut('GEMINI_BAD_' + mName, String(code), 300);
+      if (code === 503 && !retry503Model) {
+        retry503Model = mName;
+      }
+      continue;
+    }
+
+    // 400 (不正なリクエスト等) は別モデルでも同じため即中断
+    break;
+  }
+
+  // すべての静的候補が404/廃止だった場合のみ、1モデルだけ動的取得して試行
+  if (all404) {
+    const discovered = discoverOneFallbackModelGAS(triedModels);
+    if (discovered) {
+      usedModel = discovered;
+      const r = executeOnce(discovered, false);
+      code = r.code;
+      bodyText = r.bodyText;
+      if (code >= 200 && code < 300) {
+        cachePut('GEMINI_LAST_GOOD_MODEL', discovered, 1800);
+        return parseSuccessResponse(bodyText, discovered, false, webFallbackNotice);
+      }
     }
   }
 
-  if (!succeeded) {
-    const isToolErr = useWebSearch && (isToolSpecificGAS(code, bodyText) || code === 400 || code === 403 || code === 429);
-    const isOverloaded = isModelOverloadedGAS(code, bodyText);
-    const errMessage = isOverloaded
-      ? 'Geminiサーバーが一時的に混雑しています（高負荷）。数秒後にもう一度お試しいただくか、「設定」タブで使用モデルを変更してください。(' + usedModel + ' / HTTP ' + code + ')'
-      : 'Gemini APIエラー (' + usedModel + ' / HTTP ' + code + '): ' + bodyText.slice(0, 200);
-    return {
-      status: 'error',
-      httpCode: code,
-      usedModel: usedModel,
-      toolError: isToolErr,
-      message: errMessage
-    };
-  }
-
-  const parsed = JSON.parse(bodyText);
-  const rawParts = parsed && parsed.candidates && parsed.candidates[0] && parsed.candidates[0].content && Array.isArray(parsed.candidates[0].content.parts)
-    ? parsed.candidates[0].content.parts
-    : [];
-  const candidateText = rawParts
-    .filter(function(p) { return p && typeof p.text === 'string' && !p.thought; })
-    .map(function(p) { return p.text; })
-    .join('\n')
-    .trim();
-
-  if (!candidateText) {
-    return {
-      status: 'error',
-      message: 'Gemini APIから有効な推定結果が返されませんでした'
-    };
-  }
-
-  const groundingSources = [];
-  const chunks = parsed && parsed.candidates && parsed.candidates[0] && parsed.candidates[0].groundingMetadata && Array.isArray(parsed.candidates[0].groundingMetadata.groundingChunks)
-    ? parsed.candidates[0].groundingMetadata.groundingChunks
-    : [];
-  const seenUrls = {};
-  for (let i = 0; i < chunks.length; i++) {
-    const w = chunks[i] && chunks[i].web;
-    if (w && w.uri && !seenUrls[w.uri]) {
-      seenUrls[w.uri] = true;
-      groundingSources.push({
-        uri: String(w.uri),
-        title: w.title ? String(w.title) : ''
-      });
+  // 全候補が503高負荷だった場合のみ 600ms 待って1回だけ再試行（429時は待たずに即時返却）
+  if (retry503Model && code === 503) {
+    Utilities.sleep(600);
+    usedModel = retry503Model;
+    const r = executeOnce(retry503Model, false);
+    code = r.code;
+    bodyText = r.bodyText;
+    if (code >= 200 && code < 300) {
+      cachePut('GEMINI_LAST_GOOD_MODEL', retry503Model, 1800);
+      return parseSuccessResponse(bodyText, retry503Model, false, webFallbackNotice);
     }
   }
+
+  const errMessage = code === 429
+    ? 'Gemini APIの利用枠（リクエスト上限）に達しています。1分ほど待ってから再度お試しください。(' + usedModel + ' / HTTP 429)'
+    : isTransientOrQuota(code, bodyText)
+    ? 'Geminiサーバーが一時的に混雑しています。数秒後にもう一度お試しください。(' + usedModel + ' / HTTP ' + code + ')'
+    : 'Gemini APIエラー (' + usedModel + ' / HTTP ' + code + '): ' + bodyText.slice(0, 180);
 
   return {
-    status: 'success',
-    result: candidateText,
+    status: 'error',
+    httpCode: code,
     usedModel: usedModel,
-    groundingSources: groundingSources
+    toolError: false,
+    message: errMessage
   };
 }

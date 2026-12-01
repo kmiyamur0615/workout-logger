@@ -335,7 +335,7 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
   cardioLogs,
   localGeminiApiKey,
   gasUrl,
-  geminiModel = 'gemini-flash-latest',
+  geminiModel = 'gemini-flash-lite-latest',
   autoImportStoreMenu = true,
   autoImportToast = null,
   onDismissAutoImportToast,
