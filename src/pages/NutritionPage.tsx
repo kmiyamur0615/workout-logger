@@ -85,6 +85,7 @@ interface NutritionPageProps {
   onUpsertFoodMastersBatch: (items: FoodMasterItem[]) => void;
   onTriggerAutoImportStore: (brand: string) => void;
   onDeleteFoodMaster: (id: string) => void;
+  onResetFoodMasterToPreset: (id: string) => void;
   onRecordFoodMasterUsage: (id: string) => void;
   onSaveNutritionGoal: (goal: NutritionGoalConfig) => void;
   onSaveUserProfile: (profile: UserProfile) => void;
@@ -350,6 +351,7 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
   onUpsertFoodMastersBatch,
   onTriggerAutoImportStore,
   onDeleteFoodMaster,
+  onResetFoodMasterToPreset,
   onRecordFoodMasterUsage,
   onSaveNutritionGoal,
   onSaveUserProfile,
@@ -1833,6 +1835,7 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
           onUpsertFoodMastersBatch={onUpsertFoodMastersBatch}
           onTriggerAutoImportStore={onTriggerAutoImportStore}
           onDeleteFoodMaster={onDeleteFoodMaster}
+          onResetFoodMasterToPreset={onResetFoodMasterToPreset}
           onRecordFoodMasterUsage={onRecordFoodMasterUsage}
         />
       )}

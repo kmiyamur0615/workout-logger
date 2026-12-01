@@ -7,7 +7,7 @@ import { WorkoutPage } from './pages/WorkoutPage';
 import { CardioPage } from './pages/CardioPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { SettingsPage } from './pages/SettingsPage';
-import { StorageService, normalizeSessionId } from './services/storage';
+import { StorageService, normalizeSessionId, isPresetFoodId } from './services/storage';
 import { GasApiService } from './services/gasApi';
 import { fetchStoreMenuBulkWithAI } from './services/nutritionAi';
 import { 
@@ -607,7 +607,7 @@ export function App() {
               .then(ok => {
                 if (ok && deletedFoodIdSet.size > 0) {
                   const nonPresetDeleted = Array.from(deletedFoodIdSet).filter(
-                    id => !id.startsWith('preset-chain-')
+                    id => !isPresetFoodId(id)
                   );
                   if (nonPresetDeleted.length > 0) {
                     StorageService.removeDeletedFoodIds(nonPresetDeleted);
@@ -1005,11 +1005,22 @@ export function App() {
     if (gasUrl) {
       GasApiService.syncFoodMasters(gasUrl, updatedUserFoods)
         .then(ok => {
-          if (ok && !id.startsWith('preset-chain-')) {
+          if (ok && !isPresetFoodId(id)) {
             StorageService.removeDeletedFoodIds([id]);
           }
         })
         .catch(err => console.error('GASへのマイフード削除同期に失敗:', err));
+    }
+  };
+
+  const handleResetFoodMasterToPreset = (id: string) => {
+    const updatedUserFoods = StorageService.resetFoodMasterToPreset(id);
+    setFoodMasters(StorageService.getMergedFoodMasters());
+    const gasUrl = StorageService.getSettings().gasWebAppUrl;
+    if (gasUrl) {
+      GasApiService.syncFoodMasters(gasUrl, updatedUserFoods).catch(err =>
+        console.error('GASへのマイフード初期化同期に失敗:', err)
+      );
     }
   };
 
@@ -1223,6 +1234,7 @@ export function App() {
             onUpsertFoodMastersBatch={handleUpsertFoodMastersBatch}
             onTriggerAutoImportStore={handleTriggerAutoImportStore}
             onDeleteFoodMaster={handleDeleteFoodMaster}
+            onResetFoodMasterToPreset={handleResetFoodMasterToPreset}
             onRecordFoodMasterUsage={handleRecordFoodMasterUsage}
             onSaveNutritionGoal={handleSaveNutritionGoal}
             onSaveUserProfile={handleSaveUserProfileFromNutrition}

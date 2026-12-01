@@ -20,9 +20,12 @@ import {
   Upload,
   Link2,
   Store,
+  Edit3,
+  RotateCcw,
 } from 'lucide-react';
 import {
   FoodMasterItem,
+  FoodSetSubItem,
   MealCategory,
   MealLogItem,
   MealUnitNutrition,
@@ -43,6 +46,7 @@ import {
   readFileAsBase64,
   searchWebNutritionWithAI,
 } from '../services/nutritionAi';
+import { StorageService, isPresetFoodId } from '../services/storage';
 
 export type EntryModalTab = 'ai' | 'myfood' | 'copy' | 'manual';
 
@@ -65,6 +69,7 @@ interface MealEntryModalProps {
   onUpsertFoodMastersBatch: (items: FoodMasterItem[]) => void;
   onTriggerAutoImportStore: (brand: string) => void;
   onDeleteFoodMaster: (id: string) => void;
+  onResetFoodMasterToPreset: (id: string) => void;
   onRecordFoodMasterUsage: (id: string) => void;
 }
 
@@ -87,6 +92,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
   onUpsertFoodMastersBatch,
   onTriggerAutoImportStore,
   onDeleteFoodMaster,
+  onResetFoodMasterToPreset,
   onRecordFoodMasterUsage,
 }) => {
   const isEditing = Boolean(editingItem);
@@ -140,7 +146,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
 
   // マイフード検索・フィルタ ＆ Web公式栄養検索状態
   const [foodSearch, setFoodSearch] = useState<string>('');
-  const [foodFilter, setFoodFilter] = useState<'all' | 'food' | 'set' | 'web'>('all');
+  const [foodFilter, setFoodFilter] = useState<'all' | 'general' | 'web' | 'myfood' | 'set'>('all');
   const [selectedBrandFilter, setSelectedBrandFilter] = useState<string>('all');
   const [myFoodMultiplier, setMyFoodMultiplier] = useState<number>(1);
   const [isWebSearchOpen, setIsWebSearchOpen] = useState<boolean>(false);
@@ -175,6 +181,32 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
     (AiEstimatedFoodItem & { selected: boolean })[]
   >([]);
   const [visibleFoodLimit, setVisibleFoodLimit] = useState<number>(40);
+
+  // 食品DB 個別編集 / 新規作成フォーム状態
+  const foodEditorRef = useRef<HTMLDivElement | null>(null);
+  const [editingFoodMaster, setEditingFoodMaster] = useState<{
+    id: string;
+    isNew: boolean;
+    isMealSet: boolean;
+    isWebVerified?: boolean;
+    usageCount: number;
+    lastUsedAt?: string;
+    sourceTitle?: string;
+    name: string;
+    brand: string;
+    amountLabel: string;
+    defaultCategory: MealCategory;
+    calories: string;
+    proteinG: string;
+    fatG: string;
+    carbsG: string;
+    saltG: string;
+    fiberG: string;
+    sourceUrl: string;
+    items: FoodSetSubItem[];
+  } | null>(null);
+  const [foodEditorError, setFoodEditorError] = useState<string>('');
+  const [foodEditorNotice, setFoodEditorNotice] = useState<string>('');
 
   const syncEditUnitField = (field: keyof MealUnitNutrition, rawStr: string) => {
     if (!isEditing || !editUnitRef.current) return;
@@ -548,6 +580,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
 
   // Web検索パネルを開く（検索欄のクエリや既存DBアイテムから自動補完）
   const openWebSearchPanel = (opts?: { brand?: string; product?: string; refreshId?: string }) => {
+    setEditingFoodMaster(null);
     setIsBulkImportOpen(false);
     setIsWebSearchOpen(true);
     setWebError('');
@@ -622,6 +655,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
 
   // 案3: 一括取り込みパネルを開く
   const openBulkImportPanel = (defaultMode: 'url' | 'file' | 'text' | 'store' = 'url') => {
+    setEditingFoodMaster(null);
     setIsWebSearchOpen(false);
     setIsBulkImportOpen(true);
     setBulkMode(defaultMode);
@@ -835,15 +869,170 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
     }
   };
 
-  // DBに登録されている店名・メーカー名一覧（件数順）
+  // 食品DB 個別編集 / 新規作成フォームを開く
+  const openFoodMasterEditor = (fm?: FoodMasterItem) => {
+    setIsWebSearchOpen(false);
+    setIsBulkImportOpen(false);
+    setFoodEditorError('');
+    setFoodEditorNotice('');
+    if (fm) {
+      setEditingFoodMaster({
+        id: fm.id,
+        isNew: false,
+        isMealSet: Boolean(fm.isMealSet),
+        isWebVerified: fm.isWebVerified,
+        usageCount: fm.usageCount || 0,
+        lastUsedAt: fm.lastUsedAt,
+        sourceTitle: fm.sourceTitle,
+        name: fm.name || '',
+        brand: fm.brand || '',
+        amountLabel: fm.amountLabel || '',
+        defaultCategory: fm.defaultCategory || category,
+        calories: String(fm.calories ?? 0),
+        proteinG: String(fm.proteinG ?? 0),
+        fatG: String(fm.fatG ?? 0),
+        carbsG: String(fm.carbsG ?? 0),
+        saltG: String(fm.saltG ?? 0),
+        fiberG: fm.fiberG !== undefined ? String(fm.fiberG) : '',
+        sourceUrl: fm.sourceUrl || '',
+        items: fm.items ? fm.items.map((sub) => ({ ...sub })) : [],
+      });
+    } else {
+      setEditingFoodMaster({
+        id: `food-custom-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        isNew: true,
+        isMealSet: false,
+        usageCount: 0,
+        name: foodSearch.trim(),
+        brand: selectedBrandFilter !== 'all' ? selectedBrandFilter : '',
+        amountLabel: '1食',
+        defaultCategory: category,
+        calories: '',
+        proteinG: '',
+        fatG: '',
+        carbsG: '',
+        saltG: '',
+        fiberG: '',
+        sourceUrl: '',
+        items: [],
+      });
+    }
+    window.setTimeout(() => {
+      foodEditorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 50);
+  };
+
+  const handleSaveFoodMasterEditor = () => {
+    if (!editingFoodMaster) return;
+    const trimmedName = editingFoodMaster.name.trim();
+    if (!trimmedName) {
+      setFoodEditorError('食品名を入力してください');
+      return;
+    }
+
+    let finalCalories: number;
+    let finalProtein: number;
+    let finalFat: number;
+    let finalCarbs: number;
+    let finalSalt: number;
+    let finalFiber: number | undefined;
+    let finalItems: FoodSetSubItem[] | undefined;
+
+    if (editingFoodMaster.isMealSet && editingFoodMaster.items.length > 0) {
+      finalItems = editingFoodMaster.items
+        .filter((s) => s.name.trim())
+        .map((s) => ({
+          name: s.name.trim(),
+          calories: Math.max(0, Math.round(Number(s.calories) || 0)),
+          proteinG: round1(Math.max(0, Number(s.proteinG) || 0)),
+          fatG: round1(Math.max(0, Number(s.fatG) || 0)),
+          carbsG: round1(Math.max(0, Number(s.carbsG) || 0)),
+          saltG: round2(Math.max(0, Number(s.saltG) || 0)),
+          fiberG: s.fiberG !== undefined ? round1(Math.max(0, Number(s.fiberG) || 0)) : undefined,
+        }));
+      finalCalories = Math.round(finalItems.reduce((a, b) => a + b.calories, 0));
+      finalProtein = round1(finalItems.reduce((a, b) => a + b.proteinG, 0));
+      finalFat = round1(finalItems.reduce((a, b) => a + b.fatG, 0));
+      finalCarbs = round1(finalItems.reduce((a, b) => a + b.carbsG, 0));
+      finalSalt = round2(finalItems.reduce((a, b) => a + b.saltG, 0));
+      finalFiber = round1(finalItems.reduce((a, b) => a + (b.fiberG || 0), 0));
+    } else {
+      finalProtein = round1(Math.max(0, parseFloat(editingFoodMaster.proteinG) || 0));
+      finalFat = round1(Math.max(0, parseFloat(editingFoodMaster.fatG) || 0));
+      finalCarbs = round1(Math.max(0, parseFloat(editingFoodMaster.carbsG) || 0));
+      const parsedCal = parseFloat(editingFoodMaster.calories);
+      finalCalories =
+        !isNaN(parsedCal) && parsedCal >= 0
+          ? Math.round(parsedCal)
+          : estimateCaloriesFromPfc(finalProtein, finalFat, finalCarbs);
+      finalSalt = round2(Math.max(0, parseFloat(editingFoodMaster.saltG) || 0));
+      finalFiber =
+        editingFoodMaster.fiberG.trim() === ''
+          ? undefined
+          : round1(Math.max(0, parseFloat(editingFoodMaster.fiberG) || 0));
+    }
+
+    const cleanBrand = editingFoodMaster.brand.trim() || undefined;
+    const cleanUrl = editingFoodMaster.sourceUrl.trim() || undefined;
+    const updatedItem: FoodMasterItem = {
+      id: editingFoodMaster.id,
+      name: trimmedName,
+      brand: cleanBrand,
+      amountLabel: editingFoodMaster.amountLabel.trim() || undefined,
+      sourceUrl: cleanUrl,
+      sourceTitle: editingFoodMaster.sourceTitle,
+      isWebVerified: editingFoodMaster.isWebVerified,
+      isMealSet: editingFoodMaster.isMealSet,
+      defaultCategory: editingFoodMaster.defaultCategory,
+      calories: finalCalories,
+      proteinG: finalProtein,
+      fatG: finalFat,
+      carbsG: finalCarbs,
+      saltG: finalSalt,
+      fiberG: finalFiber,
+      usageCount: editingFoodMaster.usageCount,
+      lastUsedAt: editingFoodMaster.lastUsedAt,
+      updatedAt: new Date().toISOString(),
+      items: finalItems,
+    };
+
+    onUpsertFoodMaster(updatedItem);
+    setEditingFoodMaster(null);
+    setFoodEditorError('');
+    setFoodEditorNotice(`「${trimmedName}」を食品DBに保存しました`);
+    window.setTimeout(() => setFoodEditorNotice(''), 3500);
+  };
+
+  const handleResetFoodMasterEditor = () => {
+    if (!editingFoodMaster) return;
+    onResetFoodMasterToPreset(editingFoodMaster.id);
+    setEditingFoodMaster(null);
+    setFoodEditorError('');
+    setFoodEditorNotice('初期値に戻しました');
+    window.setTimeout(() => setFoodEditorNotice(''), 3000);
+  };
+
+  const isGeneralFoodItem = (f: FoodMasterItem) =>
+    f.id.startsWith('preset-general-') || (f.brand || '').startsWith('一般・');
+
+  const matchesFoodFilter = (f: FoodMasterItem) => {
+    if (foodFilter === 'general') return !f.isMealSet && isGeneralFoodItem(f);
+    if (foodFilter === 'web') return !f.isMealSet && !isGeneralFoodItem(f) && Boolean(f.isWebVerified || f.brand);
+    if (foodFilter === 'myfood') return !f.isMealSet && !isPresetFoodId(f.id);
+    if (foodFilter === 'set') return Boolean(f.isMealSet);
+    return true;
+  };
+
+  // DBに登録されている店名・カテゴリ一覧（現在のフィルタに連動、件数順）
   const availableBrandStats = useMemo(() => {
     const counts = new Map<string, number>();
     foodMasters.forEach((f) => {
+      if (!matchesFoodFilter(f)) return;
       const b = f.brand?.trim();
       if (b) counts.set(b, (counts.get(b) || 0) + 1);
     });
     return Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
-  }, [foodMasters]);
+  }, [foodMasters, foodFilter]);
 
   const availableBrands = useMemo(
     () => availableBrandStats.map(([b]) => b),
@@ -857,9 +1046,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
       .split(/[\s　]+/)
       .filter(Boolean);
     return foodMasters.filter((f) => {
-      if (foodFilter === 'set' && !f.isMealSet) return false;
-      if (foodFilter === 'food' && f.isMealSet) return false;
-      if (foodFilter === 'web' && !f.isWebVerified && !f.brand) return false;
+      if (!matchesFoodFilter(f)) return false;
       if (selectedBrandFilter !== 'all' && (f.brand || '') !== selectedBrandFilter) return false;
       if (tokens.length === 0) return true;
       const haystack = `${f.brand || ''} ${f.name} ${f.amountLabel || ''}`.toLowerCase();
@@ -1191,28 +1378,399 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                 </div>
               </div>
 
-              {/* Web公式栄養検索 / URL・PDF一括取込 の開閉ボタン */}
-              {!isWebSearchOpen && !isBulkImportOpen ? (
-                <div className="grid grid-cols-5 gap-2">
+              {/* 食品DB操作ボタン / 各種パネル（Web検索・URL/PDF一括取込・個別編集） */}
+              {foodEditorNotice && (
+                <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-[11px] font-semibold text-emerald-300 flex items-center gap-1.5">
+                  <Check className="w-3.5 h-3.5 shrink-0" />
+                  <span>{foodEditorNotice}</span>
+                </div>
+              )}
+
+              {editingFoodMaster ? (
+                <div
+                  ref={foodEditorRef}
+                  className="p-3.5 rounded-2xl bg-dark-850 border border-amber-500/45 space-y-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5 text-amber-300">
+                      <Edit3 className="w-4 h-4" />
+                      <span className="text-xs font-bold">
+                        {editingFoodMaster.isNew
+                          ? '食品DBに新規登録'
+                          : editingFoodMaster.isMealSet
+                          ? '定番セットを編集'
+                          : '食品DBデータを編集'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingFoodMaster(null);
+                        setFoodEditorError('');
+                      }}
+                      className="text-[11px] text-slate-400 hover:text-white"
+                    >
+                      閉じる
+                    </button>
+                  </div>
+
+                  {foodEditorError && (
+                    <div className="p-2 rounded-xl bg-red-500/15 border border-red-500/30 text-[11px] text-red-300">
+                      {foodEditorError}
+                    </div>
+                  )}
+
+                  <div className="space-y-2">
+                    <div>
+                      <label className="block text-[10px] text-slate-400 mb-1">食品名 *</label>
+                      <input
+                        type="text"
+                        value={editingFoodMaster.name}
+                        onChange={(e) =>
+                          setEditingFoodMaster({ ...editingFoodMaster, name: e.target.value })
+                        }
+                        placeholder="例: 白米 普通盛 / 鶏むね肉 皮なし"
+                        className="w-full bg-dark-800 border border-dark-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[10px] text-slate-400 mb-1">
+                          店名・カテゴリ（任意）
+                        </label>
+                        <input
+                          type="text"
+                          value={editingFoodMaster.brand}
+                          onChange={(e) =>
+                            setEditingFoodMaster({ ...editingFoodMaster, brand: e.target.value })
+                          }
+                          placeholder="例: 一般・肉類 / 吉野家"
+                          className="w-full bg-dark-800 border border-dark-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] text-slate-400 mb-1">
+                          基準量（任意）
+                        </label>
+                        <input
+                          type="text"
+                          value={editingFoodMaster.amountLabel}
+                          onChange={(e) =>
+                            setEditingFoodMaster({
+                              ...editingFoodMaster,
+                              amountLabel: e.target.value,
+                            })
+                          }
+                          placeholder="例: 100g / 1個 / 並盛"
+                          className="w-full bg-dark-800 border border-dark-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] text-slate-400 mb-1">デフォルト区分</label>
+                      <div className="grid grid-cols-4 gap-1">
+                        {(['breakfast', 'lunch', 'dinner', 'snack'] as MealCategory[]).map((cat) => (
+                          <button
+                            key={cat}
+                            type="button"
+                            onClick={() =>
+                              setEditingFoodMaster({ ...editingFoodMaster, defaultCategory: cat })
+                            }
+                            className={`py-1.5 rounded-lg text-[10px] font-bold ${
+                              editingFoodMaster.defaultCategory === cat
+                                ? 'bg-amber-500 text-dark-950'
+                                : 'bg-dark-800 text-slate-400 border border-dark-700'
+                            }`}
+                          >
+                            {MEAL_CATEGORY_META[cat].label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {editingFoodMaster.isMealSet && editingFoodMaster.items.length > 0 ? (
+                      <div className="space-y-2 pt-1">
+                        <div className="text-[10px] font-bold text-violet-300">
+                          セット構成品目（合計は自動再計算されます）
+                        </div>
+                        <div className="space-y-2 max-h-52 overflow-y-auto pr-0.5">
+                          {editingFoodMaster.items.map((sub, sIdx) => (
+                            <div
+                              key={sIdx}
+                              className="p-2 rounded-xl bg-dark-900 border border-dark-800 space-y-1.5"
+                            >
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  type="text"
+                                  value={sub.name}
+                                  onChange={(e) => {
+                                    const nextItems = [...editingFoodMaster.items];
+                                    nextItems[sIdx] = { ...nextItems[sIdx], name: e.target.value };
+                                    setEditingFoodMaster({ ...editingFoodMaster, items: nextItems });
+                                  }}
+                                  className="flex-1 bg-dark-800 border border-dark-700 rounded-lg px-2 py-1 text-[11px] text-white"
+                                />
+                                {editingFoodMaster.items.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const nextItems = editingFoodMaster.items.filter(
+                                        (_, i) => i !== sIdx
+                                      );
+                                      setEditingFoodMaster({
+                                        ...editingFoodMaster,
+                                        items: nextItems,
+                                      });
+                                    }}
+                                    className="p-1 text-slate-500 hover:text-red-400"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                              <div className="grid grid-cols-6 gap-1 text-center font-mono">
+                                {(
+                                  [
+                                    { label: 'kcal', key: 'calories', step: '1', color: 'text-white' },
+                                    { label: 'P', key: 'proteinG', step: '0.1', color: 'text-emerald-300' },
+                                    { label: 'F', key: 'fatG', step: '0.1', color: 'text-amber-300' },
+                                    { label: 'C', key: 'carbsG', step: '0.1', color: 'text-cyan-300' },
+                                    { label: '塩', key: 'saltG', step: '0.01', color: 'text-rose-300' },
+                                    { label: '繊', key: 'fiberG', step: '0.1', color: 'text-teal-300' },
+                                  ] as const
+                                ).map((fld) => (
+                                  <div key={fld.key} className="bg-dark-850 rounded p-1">
+                                    <div className={`text-[8px] ${fld.color}`}>{fld.label}</div>
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      step={fld.step}
+                                      value={sub[fld.key] ?? 0}
+                                      onChange={(e) => {
+                                        const val = parseFloat(e.target.value);
+                                        const nextItems = [...editingFoodMaster.items];
+                                        nextItems[sIdx] = {
+                                          ...nextItems[sIdx],
+                                          [fld.key]: isNaN(val) ? 0 : val,
+                                        };
+                                        setEditingFoodMaster({
+                                          ...editingFoodMaster,
+                                          items: nextItems,
+                                        });
+                                      }}
+                                      className="w-full bg-transparent text-[10px] font-bold text-white text-center focus:outline-none"
+                                    />
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-2 pt-1">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] font-bold text-slate-300">
+                            栄養成分（基準量あたり）
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const p = parseFloat(editingFoodMaster.proteinG) || 0;
+                              const f = parseFloat(editingFoodMaster.fatG) || 0;
+                              const c = parseFloat(editingFoodMaster.carbsG) || 0;
+                              setEditingFoodMaster({
+                                ...editingFoodMaster,
+                                calories: String(estimateCaloriesFromPfc(p, f, c)),
+                              });
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-dark-800 hover:bg-dark-700 border border-dark-700 text-[10px] text-amber-300 font-bold"
+                          >
+                            <Calculator className="w-3 h-3" />
+                            <span>PFCからkcal計算</span>
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-1.5 font-mono">
+                          <div className="bg-dark-900 rounded-xl p-1.5 border border-dark-800">
+                            <label className="block text-[9px] text-slate-300 mb-0.5">
+                              カロリー (kcal)
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="1"
+                              value={editingFoodMaster.calories}
+                              onChange={(e) =>
+                                setEditingFoodMaster({
+                                  ...editingFoodMaster,
+                                  calories: e.target.value,
+                                })
+                              }
+                              placeholder="0"
+                              className="w-full bg-transparent text-xs font-bold text-white focus:outline-none"
+                            />
+                          </div>
+                          <div className="bg-dark-900 rounded-xl p-1.5 border border-dark-800">
+                            <label className="block text-[9px] text-emerald-300 mb-0.5">
+                              たんぱく質 (g)
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.1"
+                              value={editingFoodMaster.proteinG}
+                              onChange={(e) =>
+                                setEditingFoodMaster({
+                                  ...editingFoodMaster,
+                                  proteinG: e.target.value,
+                                })
+                              }
+                              placeholder="0"
+                              className="w-full bg-transparent text-xs font-bold text-white focus:outline-none"
+                            />
+                          </div>
+                          <div className="bg-dark-900 rounded-xl p-1.5 border border-dark-800">
+                            <label className="block text-[9px] text-amber-300 mb-0.5">
+                              脂質 (g)
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.1"
+                              value={editingFoodMaster.fatG}
+                              onChange={(e) =>
+                                setEditingFoodMaster({
+                                  ...editingFoodMaster,
+                                  fatG: e.target.value,
+                                })
+                              }
+                              placeholder="0"
+                              className="w-full bg-transparent text-xs font-bold text-white focus:outline-none"
+                            />
+                          </div>
+                          <div className="bg-dark-900 rounded-xl p-1.5 border border-dark-800">
+                            <label className="block text-[9px] text-cyan-300 mb-0.5">
+                              炭水化物 (g)
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.1"
+                              value={editingFoodMaster.carbsG}
+                              onChange={(e) =>
+                                setEditingFoodMaster({
+                                  ...editingFoodMaster,
+                                  carbsG: e.target.value,
+                                })
+                              }
+                              placeholder="0"
+                              className="w-full bg-transparent text-xs font-bold text-white focus:outline-none"
+                            />
+                          </div>
+                          <div className="bg-dark-900 rounded-xl p-1.5 border border-dark-800">
+                            <label className="block text-[9px] text-rose-300 mb-0.5">
+                              塩分 (g)
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              value={editingFoodMaster.saltG}
+                              onChange={(e) =>
+                                setEditingFoodMaster({
+                                  ...editingFoodMaster,
+                                  saltG: e.target.value,
+                                })
+                              }
+                              placeholder="0"
+                              className="w-full bg-transparent text-xs font-bold text-white focus:outline-none"
+                            />
+                          </div>
+                          <div className="bg-dark-900 rounded-xl p-1.5 border border-dark-800">
+                            <label className="block text-[9px] text-teal-300 mb-0.5">
+                              食物繊維 (g)
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.1"
+                              value={editingFoodMaster.fiberG}
+                              onChange={(e) =>
+                                setEditingFoodMaster({
+                                  ...editingFoodMaster,
+                                  fiberG: e.target.value,
+                                })
+                              }
+                              placeholder="0"
+                              className="w-full bg-transparent text-xs font-bold text-white focus:outline-none"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-1">
+                    {!editingFoodMaster.isNew &&
+                      StorageService.isCustomizedPresetFood(editingFoodMaster.id) && (
+                        <button
+                          type="button"
+                          onClick={handleResetFoodMasterEditor}
+                          className="px-2.5 py-2.5 rounded-xl bg-dark-800 hover:bg-dark-700 border border-dark-700 text-slate-300 text-[11px] font-bold flex items-center gap-1"
+                          title="内蔵カタログの初期値に戻す"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>初期値に戻す</span>
+                        </button>
+                      )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingFoodMaster(null);
+                        setFoodEditorError('');
+                      }}
+                      className="px-3 py-2.5 rounded-xl bg-dark-800 text-slate-300 text-xs font-bold"
+                    >
+                      キャンセル
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSaveFoodMasterEditor}
+                      className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-dark-950 text-xs font-black flex items-center justify-center gap-1 active:scale-98"
+                    >
+                      <Check className="w-4 h-4 stroke-[3]" />
+                      <span>{editingFoodMaster.isNew ? 'DBへ新規登録' : '変更を保存'}</span>
+                    </button>
+                  </div>
+                </div>
+              ) : !isWebSearchOpen && !isBulkImportOpen ? (
+                <div className="grid grid-cols-12 gap-1.5">
                   <button
                     type="button"
                     onClick={() => openWebSearchPanel()}
-                    className="col-span-3 py-2.5 px-2.5 rounded-2xl bg-sky-500/15 hover:bg-sky-500/20 border border-sky-500/35 text-sky-300 text-[11px] font-bold flex items-center justify-center gap-1.5 active:scale-98 transition-all"
+                    className="col-span-5 py-2.5 px-2 rounded-2xl bg-sky-500/15 hover:bg-sky-500/20 border border-sky-500/35 text-sky-300 text-[11px] font-bold flex items-center justify-center gap-1 active:scale-98 transition-all"
                   >
                     <Globe className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">
-                      {foodSearch.trim()
-                        ? `「${foodSearch.trim()}」Web検索`
-                        : '1品 Web公式検索'}
-                    </span>
+                    <span className="truncate">1品Web検索</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => openBulkImportPanel('url')}
-                    className="col-span-2 py-2.5 px-2.5 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/20 border border-emerald-500/35 text-emerald-300 text-[11px] font-bold flex items-center justify-center gap-1.5 active:scale-98 transition-all"
+                    className="col-span-4 py-2.5 px-2 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/20 border border-emerald-500/35 text-emerald-300 text-[11px] font-bold flex items-center justify-center gap-1 active:scale-98 transition-all"
                   >
                     <FileText className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">URL/PDF一括取込</span>
+                    <span className="truncate">URL/PDF一括</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openFoodMasterEditor()}
+                    className="col-span-3 py-2.5 px-2 rounded-2xl bg-amber-500/15 hover:bg-amber-500/20 border border-amber-500/35 text-amber-300 text-[11px] font-bold flex items-center justify-center gap-1 active:scale-98 transition-all"
+                  >
+                    <Plus className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">新規登録</span>
                   </button>
                 </div>
               ) : isWebSearchOpen ? (
@@ -1778,21 +2336,23 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
 
               {/* カテゴリフィルタ ＆ 登録件数サマリー */}
               <div className="flex flex-wrap items-center justify-between gap-1.5">
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1">
                   {([
                     { id: 'all', label: 'すべて' },
-                    { id: 'food', label: '単体食品' },
-                    { id: 'set', label: '定番セット' },
-                    { id: 'web', label: '市販・外食' },
+                    { id: 'general', label: '一般食品' },
+                    { id: 'web', label: '外食・市販' },
+                    { id: 'myfood', label: 'マイフード' },
+                    { id: 'set', label: 'セット' },
                   ] as const).map((f) => (
                     <button
                       key={f.id}
                       type="button"
                       onClick={() => {
                         setFoodFilter(f.id);
+                        setSelectedBrandFilter('all');
                         setVisibleFoodLimit(40);
                       }}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold ${
+                      className={`px-2 py-1 rounded-lg text-[10px] font-bold ${
                         foodFilter === f.id
                           ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
                           : 'bg-dark-850 text-slate-400 border border-dark-800'
@@ -1803,11 +2363,11 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                   ))}
                 </div>
                 <span className="text-[10px] font-mono text-slate-400">
-                  {filteredFoodMasters.length}品 / {availableBrands.length}店舗
+                  {filteredFoodMasters.length}品 / {availableBrands.length}分類
                 </span>
               </div>
 
-              {/* 登録済み 店名・メーカー 絞り込み（プルダウン ＋ 横スクロールチップ） */}
+              {/* 登録済み 店名・カテゴリ 絞り込み（プルダウン ＋ 横スクロールチップ） */}
               {availableBrandStats.length > 0 && (
                 <div className="space-y-1.5">
                   <div className="flex items-center gap-2">
@@ -1820,7 +2380,9 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                       className="flex-1 bg-dark-850 border border-dark-700 rounded-xl px-2.5 py-1.5 text-[11px] text-white font-semibold focus:outline-none focus:border-sky-400"
                     >
                       <option value="all">
-                        すべての店舗・メーカー（{availableBrandStats.length}店舗 / {foodMasters.length}品）
+                        {foodFilter === 'general'
+                          ? `すべての一般食品カテゴリ（${availableBrandStats.length}カテゴリ / ${filteredFoodMasters.length}品）`
+                          : `すべての店舗・カテゴリ（${availableBrandStats.length}件 / ${filteredFoodMasters.length}品）`}
                       </option>
                       {availableBrandStats.map(([b, cnt]) => (
                         <option key={b} value={b}>
@@ -1936,6 +2498,11 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                             </span>
                           )}
                           <span className="text-xs font-bold text-white truncate">{fm.name}</span>
+                          {fm.amountLabel && (
+                            <span className="text-[10px] text-slate-400 shrink-0">
+                              ({fm.amountLabel})
+                            </span>
+                          )}
                         </div>
                         <div className="text-[10px] font-mono text-slate-400 mt-1 flex flex-wrap gap-x-2">
                           <span className="text-white font-bold">
@@ -1974,7 +2541,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                             <ExternalLink className="w-3.5 h-3.5" />
                           </a>
                         )}
-                        {!fm.isMealSet && (fm.brand || fm.isWebVerified) && (
+                        {!fm.isMealSet && !isGeneralFoodItem(fm) && (fm.brand || fm.isWebVerified) && (
                           <button
                             type="button"
                             onClick={() => handleRefreshFoodMasterFromWeb(fm)}
@@ -1984,6 +2551,14 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                             <RefreshCw className="w-3.5 h-3.5" />
                           </button>
                         )}
+                        <button
+                          type="button"
+                          onClick={() => openFoodMasterEditor(fm)}
+                          className="p-1.5 rounded-xl text-slate-400 hover:text-amber-300 hover:bg-dark-800"
+                          title="この食品データを編集"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
                         <button
                           type="button"
                           onClick={() => handleAddFromFoodMaster(fm)}

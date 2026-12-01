@@ -28,6 +28,20 @@ import {
   INITIAL_FOOD_MASTERS
 } from '../mock/initialData';
 import { CHAIN_FOOD_CATALOG } from '../data/chainFoodCatalog';
+import { GENERAL_FOOD_CATALOG } from '../data/generalFoodCatalog';
+
+export const ALL_PRESET_FOODS: FoodMasterItem[] = [
+  ...GENERAL_FOOD_CATALOG,
+  ...CHAIN_FOOD_CATALOG,
+];
+
+const PRESET_FOOD_MAP = new Map<string, FoodMasterItem>(
+  ALL_PRESET_FOODS.map(f => [f.id, f])
+);
+
+export function isPresetFoodId(id: string): boolean {
+  return id.startsWith('preset-chain-') || id.startsWith('preset-general-');
+}
 
 const KEYS = {
   BODY_PARTS: 'wl_body_parts',
@@ -1028,7 +1042,7 @@ export const StorageService = {
       .sort((a, b) => (b.usageCount || 0) - (a.usageCount || 0));
   },
 
-  // ユーザー保存分 ＋ 内蔵チェーン店カタログ（削除済みを除外・重複マージ）
+  // ユーザー保存分 ＋ 内蔵カタログ（一般食品＋チェーン店27店舗：削除済みを除外・重複マージ）
   getMergedFoodMasters(): FoodMasterItem[] {
     const userFoods = this.getFoodMasters();
     const deletedSet = new Set(this.getDeletedFoodIds());
@@ -1039,7 +1053,7 @@ export const StorageService = {
       userFoods.filter(f => !f.isMealSet).map(f => normKey(f.brand, f.name))
     );
 
-    const catalogAdditions = CHAIN_FOOD_CATALOG.filter(
+    const catalogAdditions = ALL_PRESET_FOODS.filter(
       item =>
         item &&
         item.id &&
@@ -1052,11 +1066,39 @@ export const StorageService = {
     return [...userFoods, ...catalogAdditions].sort((a, b) => {
       const usageDiff = (b.usageCount || 0) - (a.usageCount || 0);
       if (usageDiff !== 0) return usageDiff;
-      const aIsCatalog = a.id.startsWith('preset-chain-') ? 1 : 0;
-      const bIsCatalog = b.id.startsWith('preset-chain-') ? 1 : 0;
+      const aIsCatalog = isPresetFoodId(a.id) ? 1 : 0;
+      const bIsCatalog = isPresetFoodId(b.id) ? 1 : 0;
       if (aIsCatalog !== bIsCatalog) return aIsCatalog - bIsCatalog;
       return 0;
     });
+  },
+
+  // 内蔵カタログ品目がユーザーによって個別編集（上書き）されているかを判定
+  isCustomizedPresetFood(id: string): boolean {
+    const orig = PRESET_FOOD_MAP.get(id);
+    if (!orig) return false;
+    const custom = this.getFoodMasters().find(f => f.id === id);
+    if (!custom) return false;
+    return (
+      custom.name !== orig.name ||
+      (custom.brand || '') !== (orig.brand || '') ||
+      (custom.amountLabel || '') !== (orig.amountLabel || '') ||
+      custom.calories !== orig.calories ||
+      custom.proteinG !== orig.proteinG ||
+      custom.fatG !== orig.fatG ||
+      custom.carbsG !== orig.carbsG ||
+      custom.saltG !== orig.saltG ||
+      (custom.fiberG || 0) !== (orig.fiberG || 0) ||
+      (custom.defaultCategory || '') !== (orig.defaultCategory || '')
+    );
+  },
+
+  // 個別編集した内蔵カタログ品目を初期値に戻す
+  resetFoodMasterToPreset(id: string): FoodMasterItem[] {
+    const filtered = this.getFoodMasters().filter(f => f.id !== id);
+    this.saveFoodMasters(filtered);
+    this.removeDeletedFoodIds([id]);
+    return this.getFoodMasters();
   },
 
   saveFoodMasters(items: FoodMasterItem[]): void {
@@ -1178,8 +1220,8 @@ export const StorageService = {
       this.saveFoodMasters(updated);
       return this.getFoodMasters();
     }
-    // 内蔵チェーン店カタログの品目が使われた場合、使用回数付きでユーザーDBへ昇格保存する
-    const presetItem = CHAIN_FOOD_CATALOG.find(f => f.id === id);
+    // 内蔵カタログ（一般食品・チェーン店）の品目が使われた場合、使用回数付きでユーザーDBへ昇格保存する
+    const presetItem = PRESET_FOOD_MAP.get(id);
     if (presetItem) {
       return this.upsertFoodMaster({
         ...presetItem,
