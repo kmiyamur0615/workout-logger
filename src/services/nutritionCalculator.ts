@@ -358,7 +358,7 @@ export function summarizeMealItems(items: MealLogItem[]): NutritionSummaryTotals
 
 export function scaleMealItemByServings(item: MealLogItem, nextServings: number): MealLogItem {
   const safePrev = item.servings > 0 ? item.servings : 1;
-  const safeNext = Math.max(0.1, round1(nextServings));
+  const safeNext = Math.max(0.01, Math.min(999, round2(nextServings)));
 
   // 初回変更時に 1.0x 基準の栄養素を確定保持することで、0.5x -> 0.8x -> 1.0x のような繰り返し変更でも丸め誤差や 0 潰れを防ぐ
   const unit = item.unitNutrition || {

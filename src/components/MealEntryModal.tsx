@@ -140,7 +140,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
   const [aiLoading, setAiLoading] = useState<boolean>(false);
   const [aiError, setAiError] = useState<string>('');
   const [aiResults, setAiResults] = useState<
-    (AiEstimatedFoodItem & { selected: boolean; multiplier: number })[]
+    (AiEstimatedFoodItem & { selected: boolean; multiplier: number; multiplierInput: string })[]
   >([]);
   const [aiSaveToMyFood, setAiSaveToMyFood] = useState<boolean>(false);
 
@@ -149,6 +149,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
   const [foodFilter, setFoodFilter] = useState<'all' | 'general' | 'web' | 'myfood' | 'set'>('all');
   const [selectedBrandFilter, setSelectedBrandFilter] = useState<string>('all');
   const [myFoodMultiplier, setMyFoodMultiplier] = useState<number>(1);
+  const [myFoodMultiplierInput, setMyFoodMultiplierInput] = useState<string>('1');
   const [isWebSearchOpen, setIsWebSearchOpen] = useState<boolean>(false);
   const [webBrand, setWebBrand] = useState<string>('');
   const [webProduct, setWebProduct] = useState<string>('');
@@ -160,7 +161,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
   const [webSources, setWebSources] = useState<GroundingSource[]>([]);
   const [webSaveToDb, setWebSaveToDb] = useState<boolean>(true);
   const [webResults, setWebResults] = useState<
-    (AiEstimatedFoodItem & { selected: boolean; multiplier: number })[]
+    (AiEstimatedFoodItem & { selected: boolean; multiplier: number; multiplierInput: string })[]
   >([]);
 
   // 案3: 公式URL / PDF / 表テキスト / 店名からの一括取り込み状態
@@ -210,7 +211,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
 
   const syncEditUnitField = (field: keyof MealUnitNutrition, rawStr: string) => {
     if (!isEditing || !editUnitRef.current) return;
-    const serv = Math.max(0.1, parseFloat(servings) || 1);
+    const serv = Math.max(0.01, parseFloat(servings) || 1);
     if (field === 'fiberG' && rawStr.trim() === '') {
       editUnitRef.current = { ...editUnitRef.current, fiberG: undefined };
       return;
@@ -286,7 +287,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
       !isNaN(parsedCal) && parsedCal >= 0 ? Math.round(parsedCal) : estimateCaloriesFromPfc(p, f, c);
     const salt = round2(parseFloat(saltG) || 0);
     const parsedFiber = fiberG.trim() === '' ? undefined : round1(parseFloat(fiberG) || 0);
-    const serv = Math.max(0.1, round1(parseFloat(servings) || 1));
+    const serv = Math.max(0.01, Math.min(999, round2(parseFloat(servings) || 1)));
 
     if (isEditing && editingItem) {
       // 編集モードでは入力欄の値がそのまま現在の倍率適用後の記録値
@@ -403,6 +404,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
           ...it,
           selected: true,
           multiplier: 1,
+          multiplierInput: '1',
         }))
       );
     } catch (err: any) {
@@ -420,19 +422,19 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
 
     const now = Date.now();
     const itemsToAdd: MealLogItem[] = chosen.map((it, idx) => {
-      const mult = it.multiplier > 0 ? it.multiplier : 1;
+      const mult = Math.max(0.01, Math.min(999, round2(it.multiplier > 0 ? it.multiplier : 1)));
       const kcal = Math.round(it.calories * mult);
       const p = round1(it.proteinG * mult);
       const f = round1(it.fatG * mult);
       const c = round1(it.carbsG * mult);
-      const salt = round1(it.saltG * mult);
+      const salt = round2(it.saltG * mult);
       const fiber = it.fiberG !== undefined ? round1(it.fiberG * mult) : undefined;
       const unit: MealUnitNutrition = {
         calories: Math.round(it.calories),
         proteinG: round1(it.proteinG),
         fatG: round1(it.fatG),
         carbsG: round1(it.carbsG),
-        saltG: round1(it.saltG),
+        saltG: round2(it.saltG),
         fiberG: it.fiberG !== undefined ? round1(it.fiberG) : undefined,
       };
 
@@ -476,7 +478,11 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
     if (submittingRef.current) return;
     submittingRef.current = true;
 
-    const mult = myFoodMultiplier > 0 ? myFoodMultiplier : 1;
+    const parsedMult = parseFloat(myFoodMultiplierInput);
+    const mult = Math.max(
+      0.01,
+      Math.min(999, round2(Number.isFinite(parsedMult) && parsedMult > 0 ? parsedMult : myFoodMultiplier > 0 ? myFoodMultiplier : 1))
+    );
     const now = Date.now();
 
     if (fm.isMealSet && fm.items && fm.items.length > 0) {
@@ -490,7 +496,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
         proteinG: round1(sub.proteinG * mult),
         fatG: round1(sub.fatG * mult),
         carbsG: round1(sub.carbsG * mult),
-        saltG: round1(sub.saltG * mult),
+        saltG: round2(sub.saltG * mult),
         fiberG: sub.fiberG !== undefined ? round1(sub.fiberG * mult) : undefined,
         unitNutrition: {
           calories: sub.calories,
@@ -638,6 +644,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
           ...it,
           selected: idx === 0 || res.items.length === 1,
           multiplier: 1,
+          multiplierInput: '1',
         }))
       );
 
@@ -790,7 +797,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
     const mealItemsToAdd: MealLogItem[] = [];
 
     chosen.forEach((it, idx) => {
-      const mult = it.multiplier > 0 ? it.multiplier : 1;
+      const mult = Math.max(0.01, Math.min(999, round2(it.multiplier > 0 ? it.multiplier : 1)));
       const cleanBrand = (it.brand || webBrand).trim() || undefined;
       const cleanName = (it.name || webProduct || '食品').trim();
       const unit: MealUnitNutrition = {
@@ -1300,12 +1307,12 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                           </span>
                         </div>
 
-                        <div className="flex items-center justify-between text-[10px] font-mono text-slate-300">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px] font-mono text-slate-300">
                           <div className="flex items-center gap-2">
                             <span className="text-emerald-300">P {round1(item.proteinG * item.multiplier)}g</span>
                             <span className="text-amber-300">F {round1(item.fatG * item.multiplier)}g</span>
                             <span className="text-cyan-300">C {round1(item.carbsG * item.multiplier)}g</span>
-                            <span className="text-rose-300">塩 {round1(item.saltG * item.multiplier)}g</span>
+                            <span className="text-rose-300">塩 {round2(item.saltG * item.multiplier)}g</span>
                           </div>
                           <div className="flex items-center gap-1">
                             {[0.5, 1, 1.5, 2].map((m) => (
@@ -1314,7 +1321,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                                 type="button"
                                 onClick={() => {
                                   const next = [...aiResults];
-                                  next[idx] = { ...next[idx], multiplier: m };
+                                  next[idx] = { ...next[idx], multiplier: m, multiplierInput: String(m) };
                                   setAiResults(next);
                                 }}
                                 className={`px-1.5 py-0.5 rounded font-bold ${
@@ -1326,6 +1333,41 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                                 {m}x
                               </button>
                             ))}
+                            <div className="flex items-center bg-dark-800 border border-dark-700 rounded px-1 py-0.5 focus-within:border-violet-400">
+                              <input
+                                type="text"
+                                inputMode="decimal"
+                                aria-label="数量・倍率"
+                                value={item.multiplierInput}
+                                onFocus={(e) => e.currentTarget.select()}
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  const parsed = parseFloat(raw);
+                                  const next = [...aiResults];
+                                  next[idx] = {
+                                    ...next[idx],
+                                    multiplierInput: raw,
+                                    multiplier:
+                                      Number.isFinite(parsed) && parsed > 0
+                                        ? Math.min(999, round2(parsed))
+                                        : next[idx].multiplier,
+                                  };
+                                  setAiResults(next);
+                                }}
+                                onBlur={() => {
+                                  const parsed = parseFloat(item.multiplierInput);
+                                  const safe =
+                                    Number.isFinite(parsed) && parsed > 0
+                                      ? Math.max(0.01, Math.min(999, round2(parsed)))
+                                      : 1;
+                                  const next = [...aiResults];
+                                  next[idx] = { ...next[idx], multiplier: safe, multiplierInput: String(safe) };
+                                  setAiResults(next);
+                                }}
+                                className="w-9 bg-transparent text-[10px] font-mono font-bold text-white text-center focus:outline-none"
+                              />
+                              <span className="text-[9px] text-slate-400">x</span>
+                            </div>
                           </div>
                         </div>
                       </div>
@@ -1348,9 +1390,9 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
           {/* 2. 食品DB（マイフード・定番セット）＆ Web公式栄養検索タブ */}
           {activeTab === 'myfood' && !isEditing && (
             <div className="space-y-3">
-              {/* ローカルDB検索バー ＆ 倍率 */}
-              <div className="flex items-center gap-2">
-                <div className="relative flex-1">
+              {/* ローカルDB検索バー ＆ 数量・倍率（プリセット＋任意数値入力） */}
+              <div className="space-y-2">
+                <div className="relative">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
@@ -1360,21 +1402,56 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                     className="w-full bg-dark-800 border border-dark-700 rounded-xl pl-8 pr-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
                   />
                 </div>
-                <div className="flex items-center gap-1 bg-dark-850 p-1 rounded-xl border border-dark-800 shrink-0">
-                  {[0.5, 1, 1.5, 2].map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => setMyFoodMultiplier(m)}
-                      className={`px-1.5 py-1 rounded-lg text-[10px] font-mono font-bold ${
-                        myFoodMultiplier === m
-                          ? 'bg-amber-500 text-dark-950'
-                          : 'text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      {m}x
-                    </button>
-                  ))}
+                <div className="flex items-center justify-between gap-2 bg-dark-850 px-2.5 py-1.5 rounded-xl border border-dark-800">
+                  <span className="text-[10px] font-bold text-slate-400 shrink-0">数量・倍率</span>
+                  <div className="flex items-center gap-1">
+                    {[0.5, 1, 1.5, 2].map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => {
+                          setMyFoodMultiplier(m);
+                          setMyFoodMultiplierInput(String(m));
+                        }}
+                        className={`px-2 py-1 rounded-lg text-[10px] font-mono font-bold ${
+                          myFoodMultiplier === m
+                            ? 'bg-amber-500 text-dark-950'
+                            : 'bg-dark-900 text-slate-400 hover:text-white border border-dark-800'
+                        }`}
+                      >
+                        {m}x
+                      </button>
+                    ))}
+                    <div className="flex items-center bg-dark-900 border border-amber-500/40 rounded-lg px-1.5 py-0.5 focus-within:border-amber-400">
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        aria-label="任意の数量・倍率"
+                        value={myFoodMultiplierInput}
+                        onFocus={(e) => e.currentTarget.select()}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          setMyFoodMultiplierInput(raw);
+                          const parsed = parseFloat(raw);
+                          if (Number.isFinite(parsed) && parsed > 0) {
+                            setMyFoodMultiplier(Math.min(999, round2(parsed)));
+                          }
+                        }}
+                        onBlur={() => {
+                          const parsed = parseFloat(myFoodMultiplierInput);
+                          const safe =
+                            Number.isFinite(parsed) && parsed > 0
+                              ? Math.max(0.01, Math.min(999, round2(parsed)))
+                              : 1;
+                          setMyFoodMultiplier(safe);
+                          setMyFoodMultiplierInput(String(safe));
+                        }}
+                        placeholder="1"
+                        className="w-11 bg-transparent text-[11px] font-mono font-bold text-amber-200 text-center focus:outline-none"
+                      />
+                      <span className="text-[10px] font-mono text-slate-400">x</span>
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -2014,7 +2091,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                                     type="button"
                                     onClick={() => {
                                       const next = [...webResults];
-                                      next[idx] = { ...next[idx], multiplier: m };
+                                      next[idx] = { ...next[idx], multiplier: m, multiplierInput: String(m) };
                                       setWebResults(next);
                                     }}
                                     className={`px-1.5 py-0.5 rounded font-mono font-bold ${
@@ -2026,6 +2103,41 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                                     {m}x
                                   </button>
                                 ))}
+                                <div className="flex items-center bg-dark-800 border border-dark-700 rounded px-1 py-0.5 focus-within:border-sky-400">
+                                  <input
+                                    type="text"
+                                    inputMode="decimal"
+                                    aria-label="数量・倍率"
+                                    value={item.multiplierInput}
+                                    onFocus={(e) => e.currentTarget.select()}
+                                    onChange={(e) => {
+                                      const raw = e.target.value;
+                                      const parsed = parseFloat(raw);
+                                      const next = [...webResults];
+                                      next[idx] = {
+                                        ...next[idx],
+                                        multiplierInput: raw,
+                                        multiplier:
+                                          Number.isFinite(parsed) && parsed > 0
+                                            ? Math.min(999, round2(parsed))
+                                            : next[idx].multiplier,
+                                      };
+                                      setWebResults(next);
+                                    }}
+                                    onBlur={() => {
+                                      const parsed = parseFloat(item.multiplierInput);
+                                      const safe =
+                                        Number.isFinite(parsed) && parsed > 0
+                                          ? Math.max(0.01, Math.min(999, round2(parsed)))
+                                          : 1;
+                                      const next = [...webResults];
+                                      next[idx] = { ...next[idx], multiplier: safe, multiplierInput: String(safe) };
+                                      setWebResults(next);
+                                    }}
+                                    className="w-9 bg-transparent text-[10px] font-mono font-bold text-white text-center focus:outline-none"
+                                  />
+                                  <span className="text-[9px] text-slate-400">x</span>
+                                </div>
                               </div>
                             </div>
                           </div>
@@ -2659,14 +2771,23 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-300 mb-1">
-                    分量倍率
+                    数量・倍率
                   </label>
                   <input
-                    type="number"
-                    step="0.1"
-                    min="0.1"
+                    type="text"
+                    inputMode="decimal"
                     value={servings}
+                    onFocus={(e) => e.currentTarget.select()}
                     onChange={(e) => handleServingsInputChange(e.target.value)}
+                    onBlur={() => {
+                      const parsed = parseFloat(servings);
+                      const safe =
+                        Number.isFinite(parsed) && parsed > 0
+                          ? Math.max(0.01, Math.min(999, round2(parsed)))
+                          : 1;
+                      handleServingsInputChange(String(safe));
+                    }}
+                    placeholder="1"
                     className="w-full bg-dark-800 border border-dark-700 rounded-xl px-3 py-2 text-xs text-white font-mono text-center focus:outline-none focus:border-violet-400"
                   />
                 </div>
@@ -2799,7 +2920,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
               </div>
 
               {!isEditing && (() => {
-                const servNum = Math.max(0.1, round1(parseFloat(servings) || 1));
+                const servNum = Math.max(0.01, Math.min(999, round2(parseFloat(servings) || 1)));
                 if (servNum === 1) return null;
                 const pNum = parseFloat(proteinG) || 0;
                 const fNum = parseFloat(fatG) || 0;
@@ -2811,9 +2932,9 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                 const sNum = parseFloat(saltG) || 0;
                 return (
                   <div className="p-2.5 rounded-xl bg-violet-500/15 border border-violet-500/30 text-[11px] font-mono text-violet-200 flex items-center justify-between">
-                    <span>倍率 ×{servNum} 記録値:</span>
+                    <span>数量 ×{servNum} 記録値:</span>
                     <span className="font-bold">
-                      {Math.round(baseKcal * servNum)}kcal · P{round1(pNum * servNum)} F{round1(fNum * servNum)} C{round1(cNum * servNum)} 塩{round1(sNum * servNum)}g
+                      {Math.round(baseKcal * servNum)}kcal · P{round1(pNum * servNum)} F{round1(fNum * servNum)} C{round1(cNum * servNum)} 塩{round2(sNum * servNum)}g
                     </span>
                   </div>
                 );

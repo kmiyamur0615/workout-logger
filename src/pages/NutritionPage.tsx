@@ -41,6 +41,7 @@ import {
   getLocalDateKey,
   MEAL_CATEGORY_META,
   round1,
+  round2,
   scaleMealItemByServings,
   shiftDateKey,
   summarizeMealItems,
@@ -278,9 +279,21 @@ const DraftNumberInput: React.FC<{
   min?: number;
   max?: number;
   integer?: boolean;
+  decimals?: 1 | 2;
   fallback?: number;
+  ariaLabel?: string;
   className?: string;
-}> = ({ value, onCommit, min, max, integer = false, fallback = 0, className }) => {
+}> = ({
+  value,
+  onCommit,
+  min,
+  max,
+  integer = false,
+  decimals = 1,
+  fallback = 0,
+  ariaLabel,
+  className,
+}) => {
   const [draft, setDraft] = useState<string>(() => String(value));
   const [focused, setFocused] = useState<boolean>(false);
 
@@ -295,7 +308,7 @@ const DraftNumberInput: React.FC<{
     let next = Number.isFinite(parsed) ? parsed : Number.isFinite(value) ? value : fallback;
     if (min !== undefined) next = Math.max(min, next);
     if (max !== undefined) next = Math.min(max, next);
-    next = integer ? Math.round(next) : round1(next);
+    next = integer ? Math.round(next) : decimals === 2 ? round2(next) : round1(next);
     setDraft(String(next));
     if (next !== value) {
       onCommit(next);
@@ -305,6 +318,7 @@ const DraftNumberInput: React.FC<{
   return (
     <input
       type="text"
+      aria-label={ariaLabel}
       inputMode={min !== undefined && min < 0 ? undefined : integer ? 'numeric' : 'decimal'}
       value={draft}
       onFocus={(e) => {
@@ -1113,28 +1127,26 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
                             )}
                           </button>
 
-                          {/* 倍率調整 & マイフード登録 & 削除 */}
+                          {/* 数量・倍率の任意入力 & マイフード登録 & 削除 */}
                           <div className="flex items-center gap-1 shrink-0">
-                            <select
-                              aria-label="倍率変更"
-                              value={String(item.servings || 1)}
-                              onChange={(e) => {
-                                const nextServ = parseFloat(e.target.value);
-                                if (!isNaN(nextServ) && nextServ > 0) {
-                                  onUpdateMealItem(scaleMealItemByServings(item, nextServ));
-                                }
-                              }}
-                              className="bg-dark-800 border border-dark-700 rounded-lg px-1.5 py-1 text-[10px] font-mono text-slate-200"
+                            <div
+                              className="flex items-center bg-dark-800 border border-dark-700 rounded-lg px-1.5 py-0.5 focus-within:border-violet-400"
+                              title="数量・倍率を任意の数値で変更"
                             >
-                              {[0.5, 0.8, 1, 1.5, 2].map((s) => (
-                                <option key={s} value={String(s)}>
-                                  {s}x
-                                </option>
-                              ))}
-                              {![0.5, 0.8, 1, 1.5, 2].includes(item.servings || 1) && (
-                                <option value={String(item.servings)}>{item.servings}x</option>
-                              )}
-                            </select>
+                              <span className="text-[10px] font-mono text-slate-400 mr-0.5">×</span>
+                              <DraftNumberInput
+                                ariaLabel="数量・倍率"
+                                value={item.servings || 1}
+                                min={0.01}
+                                max={999}
+                                decimals={2}
+                                fallback={1}
+                                onCommit={(nextServ) =>
+                                  onUpdateMealItem(scaleMealItemByServings(item, nextServ))
+                                }
+                                className="w-9 bg-transparent text-[11px] font-mono font-bold text-slate-100 text-center focus:outline-none"
+                              />
+                            </div>
 
                             <button
                               type="button"
