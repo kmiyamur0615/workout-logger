@@ -6,8 +6,6 @@ import {
   Plus,
   Sparkles,
   Copy,
-  Star,
-  Trash2,
   TrendingUp,
   Sliders,
   Smartphone,
@@ -17,6 +15,7 @@ import {
   BookmarkPlus,
   RefreshCw,
   X,
+  MoreHorizontal,
 } from 'lucide-react';
 import {
   ActivityLevel,
@@ -389,6 +388,9 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
   // 推移グラフ制御
   const [trendAgg, setTrendAgg] = useState<TrendAggMode>('daily');
   const [trendPeriod, setTrendPeriod] = useState<TrendPeriod>('14d');
+
+  // 食事区分カードの「⋯」メニュー制御
+  const [openCatMenu, setOpenCatMenu] = useState<MealCategory | null>(null);
 
   // 目標プラン保存通知
   const [goalSavedFlash, setGoalSavedFlash] = useState(false);
@@ -827,7 +829,7 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
             </div>
 
             {/* P / F / C 差分バー */}
-            <div className="grid grid-cols-3 gap-2.5 pt-1">
+            <div className="grid grid-cols-3 gap-2 pt-0.5">
               {[
                 {
                   key: 'P',
@@ -860,16 +862,16 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
                 return (
                   <div
                     key={m.key}
-                    className="bg-dark-900/70 border border-dark-800 rounded-2xl p-2.5 space-y-1.5"
+                    className="bg-dark-900/70 border border-dark-800 rounded-2xl px-2.5 py-2 space-y-1"
                   >
                     <div className="flex items-center justify-between text-[10px]">
-                      <span className={`font-bold ${m.textColor}`}>{m.key} ({m.label.slice(0, 2)})</span>
+                      <span className={`font-bold ${m.textColor}`}>{m.key}</span>
                       <span
                         className={`font-mono font-bold ${
                           isOver ? 'text-rose-400' : 'text-slate-300'
                         }`}
                       >
-                        {isOver ? `+${Math.abs(diff)}g` : `残${diff}g`}
+                        {isOver ? `+${Math.abs(diff)}` : `残${diff}`}g
                       </span>
                     </div>
                     <div className="h-1.5 rounded-full bg-dark-950 overflow-hidden">
@@ -881,15 +883,15 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
                       />
                     </div>
                     <div className="text-[10px] font-mono text-slate-400 text-right">
-                      <span className="text-white font-bold">{m.actual}</span> / {m.target}g
+                      <span className="text-white font-bold">{m.actual}</span>/{m.target}g
                     </div>
                   </div>
                 );
               })}
             </div>
 
-            {/* 塩分(上限) & 食物繊維(下限・任意) */}
-            <div className="grid grid-cols-2 gap-2.5">
+            {/* 塩分 & 食物繊維（1行スリムバー） */}
+            <div className="grid grid-cols-2 gap-3 bg-dark-900/50 border border-dark-800/80 rounded-2xl px-3 py-2">
               {(() => {
                 const saltRemaining = round1(targets.saltLimitG - dayTotals.saltG);
                 const saltPct = Math.min(
@@ -898,18 +900,14 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
                 );
                 const isSaltOver = saltRemaining < 0;
                 return (
-                  <div className="bg-dark-900/70 border border-dark-800 rounded-2xl px-3 py-2 space-y-1">
-                    <div className="flex items-center justify-between text-[10px]">
-                      <span className="font-bold text-rose-300">塩分 (上限)</span>
-                      <span
-                        className={`font-mono font-bold ${
-                          isSaltOver ? 'text-rose-400' : 'text-slate-300'
-                        }`}
-                      >
-                        {isSaltOver ? `+${Math.abs(saltRemaining)}g 超過` : `残 ${saltRemaining}g`}
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[10px] font-mono">
+                      <span className="font-sans font-bold text-rose-300">塩分</span>
+                      <span className={isSaltOver ? 'text-rose-400 font-bold' : 'text-slate-300'}>
+                        <span className="text-white font-bold">{dayTotals.saltG}</span>/{targets.saltLimitG}g
                       </span>
                     </div>
-                    <div className="h-1.5 rounded-full bg-dark-950 overflow-hidden">
+                    <div className="h-1 rounded-full bg-dark-950 overflow-hidden">
                       <div
                         className={`h-full rounded-full ${
                           isSaltOver
@@ -921,35 +919,28 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
                         style={{ width: `${saltPct}%` }}
                       />
                     </div>
-                    <div className="text-[10px] font-mono text-slate-400 text-right">
-                      <span className="text-white font-bold">{dayTotals.saltG}</span> / {targets.saltLimitG}g
-                    </div>
                   </div>
                 );
               })()}
 
               {(() => {
-                const fiberRem = round1(targets.fiberTargetG - dayTotals.fiberG);
                 const fiberPct = Math.min(
                   100,
                   Math.round((dayTotals.fiberG / Math.max(1, targets.fiberTargetG)) * 100)
                 );
                 return (
-                  <div className="bg-dark-900/70 border border-dark-800 rounded-2xl px-3 py-2 space-y-1">
-                    <div className="flex items-center justify-between text-[10px]">
-                      <span className="font-bold text-teal-300">食物繊維 (目標)</span>
-                      <span className="font-mono font-bold text-slate-300">
-                        {fiberRem <= 0 ? '達成!' : `あと ${fiberRem}g`}
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[10px] font-mono">
+                      <span className="font-sans font-bold text-teal-300">食物繊維</span>
+                      <span className="text-slate-300">
+                        <span className="text-white font-bold">{dayTotals.fiberG}</span>/{targets.fiberTargetG}g
                       </span>
                     </div>
-                    <div className="h-1.5 rounded-full bg-dark-950 overflow-hidden">
+                    <div className="h-1 rounded-full bg-dark-950 overflow-hidden">
                       <div
                         className="h-full rounded-full bg-teal-400"
                         style={{ width: `${fiberPct}%` }}
                       />
-                    </div>
-                    <div className="text-[10px] font-mono text-slate-400 text-right">
-                      <span className="text-white font-bold">{dayTotals.fiberG}</span> / {targets.fiberTargetG}g
                     </div>
                   </div>
                 );
@@ -1013,69 +1004,93 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
                       )}
                     </div>
 
-                    <div className="flex items-center gap-1">
-                      {catItems.length >= 2 && (
+                    <div className="flex items-center gap-1.5 relative">
+                      {(prevCatCount > 0 || catItems.length >= 2) && (
                         <button
                           type="button"
-                          onClick={() => handleSaveCategoryAsSet(cat, catItems)}
-                          className="p-1.5 rounded-xl bg-dark-800 text-amber-300 border border-dark-700 hover:bg-dark-750 active:scale-95"
-                          title="この食事を定番セットとして登録"
+                          onClick={() => setOpenCatMenu(openCatMenu === cat ? null : cat)}
+                          className="p-1.5 rounded-xl bg-dark-800 text-slate-400 hover:text-white border border-dark-700 active:scale-95"
+                          title="その他の操作"
+                          aria-label="その他の操作"
                         >
-                          <BookmarkPlus className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                      {prevCatCount > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => handleCopyPrevCategory(cat)}
-                          className="px-2 py-1.5 rounded-xl bg-dark-800 text-cyan-300 border border-dark-700 text-[10px] font-bold flex items-center gap-1 active:scale-95"
-                          title="前日の同じ食事をコピー"
-                        >
-                          <Copy className="w-3 h-3" />
-                          <span>前日</span>
+                          <MoreHorizontal className="w-3.5 h-3.5" />
                         </button>
                       )}
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          setOpenCatMenu(null);
                           setModalState({
                             isOpen: true,
                             category: cat,
                             tab: 'ai',
                             editingItem: null,
-                          })
-                        }
-                        className="px-2 py-1.5 rounded-xl bg-violet-500/20 text-violet-300 border border-violet-500/30 text-[10px] font-bold flex items-center gap-1 active:scale-95"
+                          });
+                        }}
+                        className="p-1.5 rounded-xl bg-violet-500/15 text-violet-300 border border-violet-500/30 active:scale-95"
+                        title="AIで写真・テキストから判定"
+                        aria-label="AI判定"
                       >
-                        <Sparkles className="w-3 h-3" />
-                        <span>AI</span>
+                        <Sparkles className="w-3.5 h-3.5" />
                       </button>
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          setOpenCatMenu(null);
                           setModalState({
                             isOpen: true,
                             category: cat,
                             tab: foodMasters.length > 0 ? 'myfood' : 'manual',
                             editingItem: null,
-                          })
-                        }
-                        className="px-2.5 py-1.5 rounded-xl bg-violet-500 text-white text-[10px] font-bold flex items-center gap-1 shadow-sm active:scale-95"
+                          });
+                        }}
+                        className="px-2.5 py-1.5 rounded-xl bg-violet-500 text-white text-[11px] font-bold flex items-center gap-1 shadow-sm active:scale-95"
                       >
                         <Plus className="w-3 h-3 stroke-[2.5]" />
                         <span>追加</span>
                       </button>
+
+                      {openCatMenu === cat && (
+                        <div className="absolute right-0 top-9 z-20 w-44 rounded-2xl bg-dark-900 border border-dark-700 shadow-2xl p-1.5 space-y-1">
+                          {prevCatCount > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenCatMenu(null);
+                                handleCopyPrevCategory(cat);
+                              }}
+                              className="w-full px-2.5 py-2 rounded-xl hover:bg-dark-800 text-left text-[11px] font-semibold text-cyan-300 flex items-center gap-2"
+                            >
+                              <Copy className="w-3.5 h-3.5 shrink-0" />
+                              <span>前日の{meta.label}をコピー</span>
+                            </button>
+                          )}
+                          {catItems.length >= 2 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenCatMenu(null);
+                                handleSaveCategoryAsSet(cat, catItems);
+                              }}
+                              className="w-full px-2.5 py-2 rounded-xl hover:bg-dark-800 text-left text-[11px] font-semibold text-amber-300 flex items-center gap-2"
+                            >
+                              <BookmarkPlus className="w-3.5 h-3.5 shrink-0" />
+                              <span>定番セットとして登録</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
 
                   {catItems.length === 0 ? (
-                    <div className="py-2 text-[11px] text-slate-500">まだ記録がありません</div>
+                    <div className="py-1.5 text-[11px] text-slate-500">まだ記録がありません</div>
                   ) : (
                     <div className="space-y-1.5 pt-1 border-t border-dark-800/80">
                       {catItems.map((item) => (
                         <div
                           key={item.id}
-                          className="p-2.5 rounded-2xl bg-dark-900/70 border border-dark-800 flex items-center justify-between gap-2"
+                          className="px-3 py-2 rounded-2xl bg-dark-900/70 border border-dark-800 flex items-center justify-between gap-2"
                         >
                           <button
                             type="button"
@@ -1090,17 +1105,12 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
                             className="flex-1 text-left min-w-0"
                           >
                             <div className="flex items-center gap-1.5">
-                              {item.brand && (
-                                <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 text-[9px] font-bold shrink-0">
-                                  {item.brand}
-                                </span>
-                              )}
                               <span className="text-xs font-bold text-white truncate">
                                 {item.name}
                               </span>
-                              {item.servings !== 1 && (
-                                <span className="px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-300 text-[9px] font-mono font-bold shrink-0">
-                                  ×{item.servings}
+                              {item.brand && (
+                                <span className="text-[10px] text-slate-400 truncate shrink-0 max-w-[90px]">
+                                  · {item.brand}
                                 </span>
                               )}
                               {item.isSyncedWithHealth && (
@@ -1111,60 +1121,32 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
                               )}
                             </div>
                             <div className="text-[10px] font-mono text-slate-400 mt-0.5 flex flex-wrap gap-x-2">
-                              <span className="text-slate-200 font-bold">{item.calories}kcal</span>
-                              <span className="text-emerald-300">P {item.proteinG}</span>
-                              <span className="text-amber-300">F {item.fatG}</span>
-                              <span className="text-cyan-300">C {item.carbsG}</span>
-                              <span className="text-rose-300">塩 {item.saltG}g</span>
-                              {item.fiberG !== undefined && item.fiberG > 0 && (
-                                <span className="text-teal-300">繊 {item.fiberG}g</span>
-                              )}
+                              <span className="text-slate-100 font-bold">{item.calories}kcal</span>
+                              <span className="text-emerald-300/90">P{item.proteinG}</span>
+                              <span className="text-amber-300/90">F{item.fatG}</span>
+                              <span className="text-cyan-300/90">C{item.carbsG}</span>
+                              <span className="text-rose-300/80">塩{item.saltG}g</span>
                             </div>
-                            {item.note && (
-                              <div className="text-[10px] text-slate-500 truncate mt-0.5">
-                                {item.note}
-                              </div>
-                            )}
                           </button>
 
-                          {/* 数量・倍率の任意入力 & マイフード登録 & 削除 */}
-                          <div className="flex items-center gap-1 shrink-0">
-                            <div
-                              className="flex items-center bg-dark-800 border border-dark-700 rounded-lg px-1.5 py-0.5 focus-within:border-violet-400"
-                              title="数量・倍率を任意の数値で変更"
-                            >
-                              <span className="text-[10px] font-mono text-slate-400 mr-0.5">×</span>
-                              <DraftNumberInput
-                                ariaLabel="数量・倍率"
-                                value={item.servings || 1}
-                                min={0.01}
-                                max={999}
-                                decimals={2}
-                                fallback={1}
-                                onCommit={(nextServ) =>
-                                  onUpdateMealItem(scaleMealItemByServings(item, nextServ))
-                                }
-                                className="w-9 bg-transparent text-[11px] font-mono font-bold text-slate-100 text-center focus:outline-none"
-                              />
-                            </div>
-
-                            <button
-                              type="button"
-                              onClick={() => handleRegisterSingleMyFood(item)}
-                              className="p-1.5 rounded-lg text-slate-500 hover:text-amber-400 hover:bg-dark-800"
-                              title="マイフードに登録"
-                            >
-                              <Star className="w-3.5 h-3.5" />
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => onDeleteMealItem(item.id)}
-                              className="p-1.5 rounded-lg text-slate-500 hover:text-red-400 hover:bg-dark-800"
-                              title="削除"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                          {/* 数量・倍率の任意入力（削除・マイフード登録はアイテムタップの編集モーダル内に集約） */}
+                          <div
+                            className="flex items-center bg-dark-800 border border-dark-700 rounded-lg px-1.5 py-0.5 focus-within:border-violet-400 shrink-0"
+                            title="数量・倍率を任意の数値で変更"
+                          >
+                            <span className="text-[10px] font-mono text-slate-400 mr-0.5">×</span>
+                            <DraftNumberInput
+                              ariaLabel="数量・倍率"
+                              value={item.servings || 1}
+                              min={0.01}
+                              max={999}
+                              decimals={2}
+                              fallback={1}
+                              onCommit={(nextServ) =>
+                                onUpdateMealItem(scaleMealItemByServings(item, nextServ))
+                              }
+                              className="w-9 bg-transparent text-[11px] font-mono font-bold text-slate-100 text-center focus:outline-none"
+                            />
                           </div>
                         </div>
                       ))}
@@ -1843,6 +1825,8 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
           onClose={() => setModalState((prev) => ({ ...prev, isOpen: false, editingItem: null }))}
           onAddItems={onAddMealItems}
           onUpdateItem={onUpdateMealItem}
+          onDeleteItem={onDeleteMealItem}
+          onRegisterItemAsMyFood={handleRegisterSingleMyFood}
           onUpsertFoodMaster={onUpsertFoodMaster}
           onUpsertFoodMastersBatch={onUpsertFoodMastersBatch}
           onTriggerAutoImportStore={onTriggerAutoImportStore}

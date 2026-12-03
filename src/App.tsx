@@ -28,7 +28,7 @@ import {
 } from './types';
 
 export function App() {
-  const [currentTab, setCurrentTab] = useState<TabType>('workout');
+  const [currentTab, setCurrentTab] = useState<TabType>('nutrition');
   const [activeSession, setActiveSession] = useState<WorkoutSession>(() =>
     StorageService.getOrCreateTodaySession()
   );

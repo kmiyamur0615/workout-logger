@@ -22,6 +22,7 @@ import {
   Store,
   Edit3,
   RotateCcw,
+  ChevronDown,
 } from 'lucide-react';
 import {
   FoodMasterItem,
@@ -65,6 +66,8 @@ interface MealEntryModalProps {
   onClose: () => void;
   onAddItems: (items: MealLogItem[]) => void;
   onUpdateItem: (item: MealLogItem) => void;
+  onDeleteItem?: (itemId: string) => void;
+  onRegisterItemAsMyFood?: (item: MealLogItem) => void;
   onUpsertFoodMaster: (item: FoodMasterItem) => void;
   onUpsertFoodMastersBatch: (items: FoodMasterItem[]) => void;
   onTriggerAutoImportStore: (brand: string) => void;
@@ -88,6 +91,8 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
   onClose,
   onAddItems,
   onUpdateItem,
+  onDeleteItem,
+  onRegisterItemAsMyFood,
   onUpsertFoodMaster,
   onUpsertFoodMastersBatch,
   onTriggerAutoImportStore,
@@ -146,10 +151,12 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
 
   // マイフード検索・フィルタ ＆ Web公式栄養検索状態
   const [foodSearch, setFoodSearch] = useState<string>('');
-  const [foodFilter, setFoodFilter] = useState<'all' | 'general' | 'web' | 'myfood' | 'set'>('all');
+  const [foodFilter, setFoodFilter] = useState<'all' | 'general' | 'web' | 'myfood'>('all');
   const [selectedBrandFilter, setSelectedBrandFilter] = useState<string>('all');
   const [myFoodMultiplier, setMyFoodMultiplier] = useState<number>(1);
   const [myFoodMultiplierInput, setMyFoodMultiplierInput] = useState<string>('1');
+  const [expandedFoodId, setExpandedFoodId] = useState<string | null>(null);
+  const [isAddMenuOpen, setIsAddMenuOpen] = useState<boolean>(false);
   const [isWebSearchOpen, setIsWebSearchOpen] = useState<boolean>(false);
   const [webBrand, setWebBrand] = useState<string>('');
   const [webProduct, setWebProduct] = useState<string>('');
@@ -473,16 +480,19 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
     onClose();
   };
 
-  // マイフード追加
-  const handleAddFromFoodMaster = (fm: FoodMasterItem) => {
+  // マイフード追加（overrideMultiplier 指定時はその倍率、未指定時は展開中のカスタム倍率を使用）
+  const handleAddFromFoodMaster = (fm: FoodMasterItem, overrideMultiplier?: number) => {
     if (submittingRef.current) return;
     submittingRef.current = true;
 
-    const parsedMult = parseFloat(myFoodMultiplierInput);
-    const mult = Math.max(
-      0.01,
-      Math.min(999, round2(Number.isFinite(parsedMult) && parsedMult > 0 ? parsedMult : myFoodMultiplier > 0 ? myFoodMultiplier : 1))
-    );
+    const rawMult =
+      overrideMultiplier !== undefined
+        ? overrideMultiplier
+        : (() => {
+            const parsed = parseFloat(myFoodMultiplierInput);
+            return Number.isFinite(parsed) && parsed > 0 ? parsed : myFoodMultiplier;
+          })();
+    const mult = Math.max(0.01, Math.min(999, round2(rawMult > 0 ? rawMult : 1)));
     const now = Date.now();
 
     if (fm.isMealSet && fm.items && fm.items.length > 0) {
@@ -1025,8 +1035,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
   const matchesFoodFilter = (f: FoodMasterItem) => {
     if (foodFilter === 'general') return !f.isMealSet && isGeneralFoodItem(f);
     if (foodFilter === 'web') return !f.isMealSet && !isGeneralFoodItem(f) && Boolean(f.isWebVerified || f.brand);
-    if (foodFilter === 'myfood') return !f.isMealSet && !isPresetFoodId(f.id);
-    if (foodFilter === 'set') return Boolean(f.isMealSet);
+    if (foodFilter === 'myfood') return Boolean(f.isMealSet) || !isPresetFoodId(f.id);
     return true;
   };
 
@@ -1040,11 +1049,6 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
     });
     return Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
   }, [foodMasters, foodFilter]);
-
-  const availableBrands = useMemo(
-    () => availableBrandStats.map(([b]) => b),
-    [availableBrandStats]
-  );
 
   const filteredFoodMasters = useMemo(() => {
     const tokens = foodSearch
@@ -1066,44 +1070,41 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-150">
       <div className="bg-dark-900 border border-dark-700 w-full max-w-md rounded-3xl p-4 sm:p-5 shadow-2xl max-h-[90vh] flex flex-col">
-        {/* ヘッダー */}
-        <div className="flex items-center justify-between pb-3 border-b border-dark-800">
-          <div>
-            <h3 className="font-bold text-white text-base">
-              {isEditing ? '食事品目を編集' : '食事を記録'}
+        {/* ヘッダー ＋ 食事区分（1行にスリム統合） */}
+        <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-dark-800">
+          <div className="flex items-center gap-2 min-w-0">
+            <h3 className="font-bold text-white text-sm shrink-0">
+              {isEditing ? '記録を編集' : '食事を記録'}
             </h3>
-            <div className="text-[11px] text-slate-400 font-mono">{dateKey}</div>
+            <select
+              aria-label="食事区分"
+              value={category}
+              onChange={(e) => setCategory(e.target.value as MealCategory)}
+              className="bg-violet-500/20 border border-violet-500/40 text-violet-200 rounded-xl px-2.5 py-1 text-xs font-bold focus:outline-none focus:border-violet-400"
+            >
+              {(['breakfast', 'lunch', 'dinner', 'snack'] as MealCategory[]).map((cat) => (
+                <option key={cat} value={cat} className="bg-dark-900 text-white">
+                  {MEAL_CATEGORY_META[cat].label}
+                </option>
+              ))}
+            </select>
+            <span className="text-[10px] text-slate-500 font-mono truncate hidden sm:inline">
+              {dateKey}
+            </span>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="text-slate-400 hover:text-white p-1.5 rounded-xl hover:bg-dark-800"
+            className="text-slate-400 hover:text-white p-1.5 rounded-xl hover:bg-dark-800 shrink-0"
+            aria-label="閉じる"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* 食事区分セレクター */}
-        <div className="grid grid-cols-4 gap-1.5 my-3">
-          {(['breakfast', 'lunch', 'dinner', 'snack'] as MealCategory[]).map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              onClick={() => setCategory(cat)}
-              className={`py-1.5 rounded-xl text-xs font-bold transition-all active:scale-95 ${
-                category === cat
-                  ? 'bg-violet-500 text-white shadow-sm shadow-violet-500/30'
-                  : 'bg-dark-850 text-slate-400 border border-dark-800 hover:text-slate-200'
-              }`}
-            >
-              {MEAL_CATEGORY_META[cat].label}
-            </button>
-          ))}
-        </div>
-
         {/* 入力ルート切替タブ（新規追加時） */}
         {!isEditing && (
-          <div className="grid grid-cols-4 gap-1 bg-dark-950 p-1 rounded-2xl border border-dark-800 mb-3">
+          <div className="grid grid-cols-4 gap-1 bg-dark-950 p-1 rounded-2xl border border-dark-800 my-2.5">
             <button
               type="button"
               onClick={() => setActiveTab('ai')}
@@ -1138,7 +1139,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
               }`}
             >
               <Copy className="w-3 h-3" />
-              <span>過去コピー</span>
+              <span>過去</span>
             </button>
             <button
               type="button"
@@ -1389,75 +1390,88 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
 
           {/* 2. 食品DB（マイフード・定番セット）＆ Web公式栄養検索タブ */}
           {activeTab === 'myfood' && !isEditing && (
-            <div className="space-y-3">
-              {/* ローカルDB検索バー ＆ 数量・倍率（プリセット＋任意数値入力） */}
-              <div className="space-y-2">
-                <div className="relative">
+            <div className="space-y-2.5">
+              {/* 1段目: 検索バー ＋ [＋登録 ▾] メニュー */}
+              <div className="relative flex items-center gap-1.5">
+                <div className="relative flex-1">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     value={foodSearch}
-                    onChange={(e) => setFoodSearch(e.target.value)}
-                    placeholder="店名・商品名でDB検索..."
-                    className="w-full bg-dark-800 border border-dark-700 rounded-xl pl-8 pr-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
+                    onChange={(e) => {
+                      setFoodSearch(e.target.value);
+                      setVisibleFoodLimit(40);
+                    }}
+                    placeholder="食品名・店名で検索..."
+                    className="w-full bg-dark-800 border border-dark-700 rounded-xl pl-8 pr-7 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
                   />
+                  {foodSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setFoodSearch('')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-0.5"
+                      aria-label="検索をクリア"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
-                <div className="flex items-center justify-between gap-2 bg-dark-850 px-2.5 py-1.5 rounded-xl border border-dark-800">
-                  <span className="text-[10px] font-bold text-slate-400 shrink-0">数量・倍率</span>
-                  <div className="flex items-center gap-1">
-                    {[0.5, 1, 1.5, 2].map((m) => (
-                      <button
-                        key={m}
-                        type="button"
-                        onClick={() => {
-                          setMyFoodMultiplier(m);
-                          setMyFoodMultiplierInput(String(m));
-                        }}
-                        className={`px-2 py-1 rounded-lg text-[10px] font-mono font-bold ${
-                          myFoodMultiplier === m
-                            ? 'bg-amber-500 text-dark-950'
-                            : 'bg-dark-900 text-slate-400 hover:text-white border border-dark-800'
-                        }`}
-                      >
-                        {m}x
-                      </button>
-                    ))}
-                    <div className="flex items-center bg-dark-900 border border-amber-500/40 rounded-lg px-1.5 py-0.5 focus-within:border-amber-400">
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        aria-label="任意の数量・倍率"
-                        value={myFoodMultiplierInput}
-                        onFocus={(e) => e.currentTarget.select()}
-                        onChange={(e) => {
-                          const raw = e.target.value;
-                          setMyFoodMultiplierInput(raw);
-                          const parsed = parseFloat(raw);
-                          if (Number.isFinite(parsed) && parsed > 0) {
-                            setMyFoodMultiplier(Math.min(999, round2(parsed)));
-                          }
-                        }}
-                        onBlur={() => {
-                          const parsed = parseFloat(myFoodMultiplierInput);
-                          const safe =
-                            Number.isFinite(parsed) && parsed > 0
-                              ? Math.max(0.01, Math.min(999, round2(parsed)))
-                              : 1;
-                          setMyFoodMultiplier(safe);
-                          setMyFoodMultiplierInput(String(safe));
-                        }}
-                        placeholder="1"
-                        className="w-11 bg-transparent text-[11px] font-mono font-bold text-amber-200 text-center focus:outline-none"
-                      />
-                      <span className="text-[10px] font-mono text-slate-400">x</span>
-                    </div>
+                <button
+                  type="button"
+                  onClick={() => setIsAddMenuOpen((prev) => !prev)}
+                  className={`px-2.5 py-2 rounded-xl border text-[11px] font-bold flex items-center gap-1 shrink-0 active:scale-95 transition-all ${
+                    isAddMenuOpen || isWebSearchOpen || isBulkImportOpen || editingFoodMaster?.isNew
+                      ? 'bg-sky-500/20 border-sky-500/40 text-sky-300'
+                      : 'bg-dark-850 border-dark-700 text-slate-200 hover:border-sky-500/40'
+                  }`}
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>登録</span>
+                  <ChevronDown className="w-3 h-3 opacity-70" />
+                </button>
+
+                {isAddMenuOpen && (
+                  <div className="absolute right-0 top-10 z-20 w-52 rounded-2xl bg-dark-900 border border-dark-700 shadow-2xl p-1.5 space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsAddMenuOpen(false);
+                        openWebSearchPanel();
+                      }}
+                      className="w-full px-2.5 py-2 rounded-xl hover:bg-dark-800 text-left text-xs font-semibold text-sky-300 flex items-center gap-2"
+                    >
+                      <Globe className="w-3.5 h-3.5 shrink-0" />
+                      <span>1品 Web公式検索</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsAddMenuOpen(false);
+                        openBulkImportPanel('url');
+                      }}
+                      className="w-full px-2.5 py-2 rounded-xl hover:bg-dark-800 text-left text-xs font-semibold text-emerald-300 flex items-center gap-2"
+                    >
+                      <FileText className="w-3.5 h-3.5 shrink-0" />
+                      <span>URL・PDF 一括取込</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsAddMenuOpen(false);
+                        openFoodMasterEditor();
+                      }}
+                      className="w-full px-2.5 py-2 rounded-xl hover:bg-dark-800 text-left text-xs font-semibold text-amber-300 flex items-center gap-2"
+                    >
+                      <Plus className="w-3.5 h-3.5 shrink-0" />
+                      <span>手動で新規DB登録</span>
+                    </button>
                   </div>
-                </div>
+                )}
               </div>
 
-              {/* 食品DB操作ボタン / 各種パネル（Web検索・URL/PDF一括取込・個別編集） */}
+              {/* 食品DB操作パネル（展開時のみ表示） */}
               {foodEditorNotice && (
-                <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-[11px] font-semibold text-emerald-300 flex items-center gap-1.5">
+                <div className="p-2 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-[11px] font-semibold text-emerald-300 flex items-center gap-1.5">
                   <Check className="w-3.5 h-3.5 shrink-0" />
                   <span>{foodEditorNotice}</span>
                 </div>
@@ -1790,19 +1804,61 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2 pt-1">
-                    {!editingFoodMaster.isNew &&
-                      StorageService.isCustomizedPresetFood(editingFoodMaster.id) && (
+                  {!editingFoodMaster.isNew && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-dark-800 text-[10px]">
+                      {editingFoodMaster.sourceUrl && (
+                        <a
+                          href={editingFoodMaster.sourceUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-2 py-1 rounded-lg bg-dark-900 border border-dark-700 text-sky-400 hover:underline inline-flex items-center gap-1"
+                        >
+                          <ExternalLink className="w-3 h-3" />
+                          <span>公式ページ</span>
+                        </a>
+                      )}
+                      {!editingFoodMaster.isMealSet &&
+                        !editingFoodMaster.id.startsWith('preset-general-') &&
+                        !(editingFoodMaster.brand || '').startsWith('一般・') &&
+                        (editingFoodMaster.brand || editingFoodMaster.isWebVerified) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const target = foodMasters.find((f) => f.id === editingFoodMaster.id);
+                              if (target) handleRefreshFoodMasterFromWeb(target);
+                            }}
+                            className="px-2 py-1 rounded-lg bg-dark-900 border border-dark-700 text-sky-300 inline-flex items-center gap-1"
+                          >
+                            <RefreshCw className="w-3 h-3" />
+                            <span>Web再検索</span>
+                          </button>
+                        )}
+                      {StorageService.isCustomizedPresetFood(editingFoodMaster.id) && (
                         <button
                           type="button"
                           onClick={handleResetFoodMasterEditor}
-                          className="px-2.5 py-2.5 rounded-xl bg-dark-800 hover:bg-dark-700 border border-dark-700 text-slate-300 text-[11px] font-bold flex items-center gap-1"
-                          title="内蔵カタログの初期値に戻す"
+                          className="px-2 py-1 rounded-lg bg-dark-900 border border-dark-700 text-slate-300 inline-flex items-center gap-1"
                         >
-                          <RotateCcw className="w-3.5 h-3.5" />
+                          <RotateCcw className="w-3 h-3" />
                           <span>初期値に戻す</span>
                         </button>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onDeleteFoodMaster(editingFoodMaster.id);
+                          setEditingFoodMaster(null);
+                          setExpandedFoodId(null);
+                        }}
+                        className="ml-auto px-2 py-1 rounded-lg bg-red-500/10 border border-red-500/30 text-red-300 inline-flex items-center gap-1"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>DBから削除</span>
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="flex items-center gap-2 pt-1">
                     <button
                       type="button"
                       onClick={() => {
@@ -1822,33 +1878,6 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                       <span>{editingFoodMaster.isNew ? 'DBへ新規登録' : '変更を保存'}</span>
                     </button>
                   </div>
-                </div>
-              ) : !isWebSearchOpen && !isBulkImportOpen ? (
-                <div className="grid grid-cols-12 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => openWebSearchPanel()}
-                    className="col-span-5 py-2.5 px-2 rounded-2xl bg-sky-500/15 hover:bg-sky-500/20 border border-sky-500/35 text-sky-300 text-[11px] font-bold flex items-center justify-center gap-1 active:scale-98 transition-all"
-                  >
-                    <Globe className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">1品Web検索</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openBulkImportPanel('url')}
-                    className="col-span-4 py-2.5 px-2 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/20 border border-emerald-500/35 text-emerald-300 text-[11px] font-bold flex items-center justify-center gap-1 active:scale-98 transition-all"
-                  >
-                    <FileText className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">URL/PDF一括</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openFoodMasterEditor()}
-                    className="col-span-3 py-2.5 px-2 rounded-2xl bg-amber-500/15 hover:bg-amber-500/20 border border-amber-500/35 text-amber-300 text-[11px] font-bold flex items-center justify-center gap-1 active:scale-98 transition-all"
-                  >
-                    <Plus className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">新規登録</span>
-                  </button>
                 </div>
               ) : isWebSearchOpen ? (
                 /* Web公式栄養検索パネル */
@@ -2185,7 +2214,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                     </div>
                   )}
                 </div>
-              ) : (
+              ) : isBulkImportOpen ? (
                 /* 案3: 公式URL / PDF / 表テキスト / 店名 一括取り込みパネル */
                 <div className="p-3.5 rounded-2xl bg-dark-850 border border-emerald-500/40 space-y-3">
                   <div className="flex items-center justify-between">
@@ -2444,17 +2473,16 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                     </div>
                   )}
                 </div>
-              )}
+              ) : null}
 
-              {/* カテゴリフィルタ ＆ 登録件数サマリー */}
-              <div className="flex flex-wrap items-center justify-between gap-1.5">
-                <div className="flex flex-wrap items-center gap-1">
+              {/* 2段目: カテゴリフィルタ ＋ 店舗・分類プルダウン（1行に統一） */}
+              <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1 shrink-0">
                   {([
                     { id: 'all', label: 'すべて' },
-                    { id: 'general', label: '一般食品' },
-                    { id: 'web', label: '外食・市販' },
-                    { id: 'myfood', label: 'マイフード' },
-                    { id: 'set', label: 'セット' },
+                    { id: 'general', label: '一般' },
+                    { id: 'web', label: '外食' },
+                    { id: 'myfood', label: 'マイ' },
                   ] as const).map((f) => (
                     <button
                       key={f.id}
@@ -2474,87 +2502,32 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                     </button>
                   ))}
                 </div>
-                <span className="text-[10px] font-mono text-slate-400">
-                  {filteredFoodMasters.length}品 / {availableBrands.length}分類
-                </span>
-              </div>
-
-              {/* 登録済み 店名・カテゴリ 絞り込み（プルダウン ＋ 横スクロールチップ） */}
-              {availableBrandStats.length > 0 && (
-                <div className="space-y-1.5">
-                  <div className="flex items-center gap-2">
-                    <select
-                      value={selectedBrandFilter}
-                      onChange={(e) => {
-                        setSelectedBrandFilter(e.target.value);
-                        setVisibleFoodLimit(40);
-                      }}
-                      className="flex-1 bg-dark-850 border border-dark-700 rounded-xl px-2.5 py-1.5 text-[11px] text-white font-semibold focus:outline-none focus:border-sky-400"
-                    >
-                      <option value="all">
-                        {foodFilter === 'general'
-                          ? `すべての一般食品カテゴリ（${availableBrandStats.length}カテゴリ / ${filteredFoodMasters.length}品）`
-                          : `すべての店舗・カテゴリ（${availableBrandStats.length}件 / ${filteredFoodMasters.length}品）`}
-                      </option>
-                      {availableBrandStats.map(([b, cnt]) => (
-                        <option key={b} value={b}>
-                          {b}（{cnt}品）
-                        </option>
-                      ))}
-                    </select>
-                    {selectedBrandFilter !== 'all' && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedBrandFilter('all');
-                          setVisibleFoodLimit(40);
-                        }}
-                        className="px-2.5 py-1.5 rounded-xl bg-dark-800 text-[10px] font-bold text-slate-300 border border-dark-700 shrink-0"
-                      >
-                        解除
-                      </button>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedBrandFilter('all');
-                        setVisibleFoodLimit(40);
-                      }}
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 border ${
-                        selectedBrandFilter === 'all'
-                          ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
-                          : 'bg-dark-900 text-slate-400 border-dark-800'
-                      }`}
-                    >
-                      全店舗
-                    </button>
+                {availableBrandStats.length > 0 && (
+                  <select
+                    aria-label="店舗・分類で絞り込み"
+                    value={selectedBrandFilter}
+                    onChange={(e) => {
+                      setSelectedBrandFilter(e.target.value);
+                      setVisibleFoodLimit(40);
+                    }}
+                    className="flex-1 min-w-0 bg-dark-850 border border-dark-700 rounded-lg px-2 py-1 text-[10px] text-slate-200 font-semibold focus:outline-none focus:border-sky-400 truncate"
+                  >
+                    <option value="all">
+                      店舗・分類 ({filteredFoodMasters.length})
+                    </option>
                     {availableBrandStats.map(([b, cnt]) => (
-                      <button
-                        key={b}
-                        type="button"
-                        onClick={() => {
-                          setSelectedBrandFilter(selectedBrandFilter === b ? 'all' : b);
-                          setVisibleFoodLimit(40);
-                        }}
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 border ${
-                          selectedBrandFilter === b
-                            ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
-                            : 'bg-dark-900 text-slate-400 border-dark-800'
-                        }`}
-                      >
+                      <option key={b} value={b}>
                         {b} ({cnt})
-                      </button>
+                      </option>
                     ))}
-                  </div>
-                </div>
-              )}
+                  </select>
+                )}
+              </div>
 
               {filteredFoodMasters.length === 0 ? (
                 <div className="py-7 px-4 text-center space-y-2.5 bg-dark-850 rounded-2xl border border-dark-800">
                   <div className="text-xs text-slate-400">
-                    DB内に該当する食品がまだありません
+                    DB内に該当する食品がありません
                   </div>
                   {!isWebSearchOpen && !isBulkImportOpen && (
                     <div className="flex flex-wrap justify-center gap-2">
@@ -2564,132 +2537,174 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/20 text-sky-300 border border-sky-500/40 text-xs font-bold active:scale-95"
                       >
                         <Globe className="w-3.5 h-3.5" />
-                        <span>1品Web検索</span>
+                        <span>
+                          {foodSearch.trim() ? `「${foodSearch.trim()}」をWeb検索` : 'Web公式検索'}
+                        </span>
                       </button>
                       <button
                         type="button"
-                        onClick={() => openBulkImportPanel('url')}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs font-bold active:scale-95"
+                        onClick={() => openFoodMasterEditor()}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/40 text-xs font-bold active:scale-95"
                       >
-                        <FileText className="w-3.5 h-3.5" />
-                        <span>URL/PDF一括取込</span>
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>手動登録</span>
                       </button>
                     </div>
                   )}
                 </div>
               ) : (
-                <div className="space-y-2">
-                  {filteredFoodMasters.slice(0, visibleFoodLimit).map((fm) => (
-                    <div
-                      key={fm.id}
-                      className="p-3 rounded-2xl bg-dark-850 border border-dark-800 hover:border-amber-500/40 transition-all flex items-center justify-between gap-2"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => handleAddFromFoodMaster(fm)}
-                        className="flex-1 text-left min-w-0"
+                <div className="space-y-1.5">
+                  {filteredFoodMasters.slice(0, visibleFoodLimit).map((fm) => {
+                    const isExpanded = expandedFoodId === fm.id;
+                    const activeMult = isExpanded ? myFoodMultiplier : 1;
+                    return (
+                      <div
+                        key={fm.id}
+                        className={`rounded-2xl bg-dark-850 border transition-all ${
+                          isExpanded ? 'border-amber-500/50 bg-dark-850/95' : 'border-dark-800 hover:border-dark-700'
+                        }`}
                       >
-                        <div className="flex flex-wrap items-center gap-1">
-                          {fm.brand && (
-                            <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 text-[9px] font-bold shrink-0">
-                              {fm.brand}
-                            </span>
-                          )}
-                          {fm.isMealSet && (
-                            <span className="px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-300 text-[9px] font-bold shrink-0">
-                              セット({fm.items?.length || 0})
-                            </span>
-                          )}
-                          {fm.isWebVerified && (
-                            <span
-                              className="px-1 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[9px] font-bold shrink-0 inline-flex items-center gap-0.5"
-                              title="Web公開情報から取得済み"
-                            >
-                              <Globe className="w-2.5 h-2.5" />
-                              <span>Web</span>
-                            </span>
-                          )}
-                          <span className="text-xs font-bold text-white truncate">{fm.name}</span>
-                          {fm.amountLabel && (
-                            <span className="text-[10px] text-slate-400 shrink-0">
-                              ({fm.amountLabel})
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[10px] font-mono text-slate-400 mt-1 flex flex-wrap gap-x-2">
-                          <span className="text-white font-bold">
-                            {Math.round(fm.calories * myFoodMultiplier)}kcal
-                          </span>
-                          <span className="text-emerald-300">
-                            P {round1(fm.proteinG * myFoodMultiplier)}
-                          </span>
-                          <span className="text-amber-300">
-                            F {round1(fm.fatG * myFoodMultiplier)}
-                          </span>
-                          <span className="text-cyan-300">
-                            C {round1(fm.carbsG * myFoodMultiplier)}
-                          </span>
-                          <span className="text-rose-300">
-                            塩 {round2(fm.saltG * myFoodMultiplier)}g
-                          </span>
-                          {fm.fiberG !== undefined && fm.fiberG > 0 && (
-                            <span className="text-teal-300">
-                              繊 {round1(fm.fiberG * myFoodMultiplier)}g
-                            </span>
-                          )}
-                        </div>
-                      </button>
-
-                      <div className="flex items-center gap-0.5 shrink-0">
-                        {fm.sourceUrl && (
-                          <a
-                            href={fm.sourceUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={(e) => e.stopPropagation()}
-                            className="p-1.5 rounded-xl text-slate-500 hover:text-sky-400 hover:bg-dark-800"
-                            title="参照元の公式ページを開く"
-                          >
-                            <ExternalLink className="w-3.5 h-3.5" />
-                          </a>
-                        )}
-                        {!fm.isMealSet && !isGeneralFoodItem(fm) && (fm.brand || fm.isWebVerified) && (
+                        <div className="px-3 py-2.5 flex items-center justify-between gap-2">
                           <button
                             type="button"
-                            onClick={() => handleRefreshFoodMasterFromWeb(fm)}
-                            className="p-1.5 rounded-xl text-slate-500 hover:text-sky-300 hover:bg-dark-800"
-                            title="最新情報をWeb再検索して更新"
+                            onClick={() => {
+                              if (isExpanded) {
+                                setExpandedFoodId(null);
+                              } else {
+                                setExpandedFoodId(fm.id);
+                                setMyFoodMultiplier(1);
+                                setMyFoodMultiplierInput('1');
+                              }
+                            }}
+                            className="flex-1 text-left min-w-0"
                           >
-                            <RefreshCw className="w-3.5 h-3.5" />
+                            <div className="flex items-center gap-1.5">
+                              {fm.isMealSet && (
+                                <span className="px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-300 text-[9px] font-bold shrink-0">
+                                  セット
+                                </span>
+                              )}
+                              <span className="text-xs font-bold text-white truncate">{fm.name}</span>
+                              {fm.amountLabel && (
+                                <span className="text-[10px] text-slate-400 shrink-0">
+                                  ({fm.amountLabel})
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[10px] font-mono text-slate-400 mt-0.5 flex items-center flex-wrap gap-x-2">
+                              {fm.brand && (
+                                <span className="font-sans text-slate-400 truncate max-w-[100px]">
+                                  {fm.brand} ·
+                                </span>
+                              )}
+                              <span className="text-slate-100 font-bold">
+                                {Math.round(fm.calories * activeMult)}kcal
+                              </span>
+                              <span className="text-emerald-300/90">P{round1(fm.proteinG * activeMult)}</span>
+                              <span className="text-amber-300/90">F{round1(fm.fatG * activeMult)}</span>
+                              <span className="text-cyan-300/90">C{round1(fm.carbsG * activeMult)}</span>
+                            </div>
                           </button>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => openFoodMasterEditor(fm)}
+                              className="p-1.5 rounded-xl text-slate-500 hover:text-amber-300 hover:bg-dark-800"
+                              title="編集・詳細・削除"
+                              aria-label="編集"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleAddFromFoodMaster(fm, isExpanded ? undefined : 1)
+                              }
+                              className="p-2 rounded-xl bg-amber-500/15 text-amber-300 hover:bg-amber-500/25 active:scale-95"
+                              title={isExpanded ? `×${myFoodMultiplier}で追加` : '1xで即追加'}
+                              aria-label="追加"
+                            >
+                              <Plus className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* 行タップで展開する数量・詳細ドロワー */}
+                        {isExpanded && (
+                          <div className="px-3 pb-2.5 pt-2 border-t border-dark-800/80 space-y-2">
+                            <div className="flex items-center justify-between gap-1.5">
+                              <div className="flex items-center gap-1">
+                                {[0.5, 1, 1.5, 2].map((m) => (
+                                  <button
+                                    key={m}
+                                    type="button"
+                                    onClick={() => {
+                                      setMyFoodMultiplier(m);
+                                      setMyFoodMultiplierInput(String(m));
+                                    }}
+                                    className={`px-2 py-1 rounded-lg text-[10px] font-mono font-bold ${
+                                      myFoodMultiplier === m
+                                        ? 'bg-amber-500 text-dark-950'
+                                        : 'bg-dark-900 text-slate-400 border border-dark-800'
+                                    }`}
+                                  >
+                                    {m}x
+                                  </button>
+                                ))}
+                                <div className="flex items-center bg-dark-900 border border-amber-500/40 rounded-lg px-1.5 py-0.5 focus-within:border-amber-400">
+                                  <input
+                                    type="text"
+                                    inputMode="decimal"
+                                    aria-label="任意の数量・倍率"
+                                    value={myFoodMultiplierInput}
+                                    onFocus={(e) => e.currentTarget.select()}
+                                    onChange={(e) => {
+                                      const raw = e.target.value;
+                                      setMyFoodMultiplierInput(raw);
+                                      const parsed = parseFloat(raw);
+                                      if (Number.isFinite(parsed) && parsed > 0) {
+                                        setMyFoodMultiplier(Math.min(999, round2(parsed)));
+                                      }
+                                    }}
+                                    onBlur={() => {
+                                      const parsed = parseFloat(myFoodMultiplierInput);
+                                      const safe =
+                                        Number.isFinite(parsed) && parsed > 0
+                                          ? Math.max(0.01, Math.min(999, round2(parsed)))
+                                          : 1;
+                                      setMyFoodMultiplier(safe);
+                                      setMyFoodMultiplierInput(String(safe));
+                                    }}
+                                    className="w-10 bg-transparent text-[11px] font-mono font-bold text-amber-200 text-center focus:outline-none"
+                                  />
+                                  <span className="text-[10px] font-mono text-slate-400">x</span>
+                                </div>
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() => handleAddFromFoodMaster(fm)}
+                                className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-dark-950 text-[11px] font-black active:scale-95 shrink-0"
+                              >
+                                追加
+                              </button>
+                            </div>
+                            <div className="text-[10px] font-mono text-slate-400 flex items-center gap-2.5">
+                              <span className="text-rose-300/90">
+                                塩分 {round2(fm.saltG * myFoodMultiplier)}g
+                              </span>
+                              {fm.fiberG !== undefined && fm.fiberG > 0 && (
+                                <span className="text-teal-300/90">
+                                  食物繊維 {round1(fm.fiberG * myFoodMultiplier)}g
+                                </span>
+                              )}
+                            </div>
+                          </div>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => openFoodMasterEditor(fm)}
-                          className="p-1.5 rounded-xl text-slate-400 hover:text-amber-300 hover:bg-dark-800"
-                          title="この食品データを編集"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleAddFromFoodMaster(fm)}
-                          className="p-2 rounded-xl bg-amber-500/15 text-amber-300 hover:bg-amber-500/25 active:scale-95"
-                          title="追加"
-                        >
-                          <Plus className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onDeleteFoodMaster(fm.id)}
-                          className="p-1.5 rounded-xl text-slate-500 hover:text-red-400 hover:bg-dark-800"
-                          title="削除"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                   {filteredFoodMasters.length > visibleFoodLimit && (
                     <button
                       type="button"
@@ -2960,6 +2975,34 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                   />
                   <span>この食品を「マイフード」にも登録する（1人前基準）</span>
                 </label>
+              )}
+
+              {isEditing && editingItem && (onRegisterItemAsMyFood || onDeleteItem) && (
+                <div className="flex items-center justify-between gap-2 pt-1 border-t border-dark-800">
+                  {onRegisterItemAsMyFood && (
+                    <button
+                      type="button"
+                      onClick={() => onRegisterItemAsMyFood(editingItem)}
+                      className="px-3 py-2 rounded-xl bg-dark-850 hover:bg-dark-800 border border-dark-700 text-amber-300 text-[11px] font-bold flex items-center gap-1.5"
+                    >
+                      <Star className="w-3.5 h-3.5" />
+                      <span>マイフード登録</span>
+                    </button>
+                  )}
+                  {onDeleteItem && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onDeleteItem(editingItem.id);
+                        onClose();
+                      }}
+                      className="ml-auto px-3 py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-300 text-[11px] font-bold flex items-center gap-1.5"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>この記録を削除</span>
+                    </button>
+                  )}
+                </div>
               )}
 
               <div className="flex gap-2 pt-2">
