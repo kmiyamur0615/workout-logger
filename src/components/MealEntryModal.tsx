@@ -102,6 +102,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
 }) => {
   const isEditing = Boolean(editingItem);
   const submittingRef = useRef(false);
+  const scrollAreaRef = useRef<HTMLDivElement | null>(null);
   const [activeTab, setActiveTab] = useState<EntryModalTab>(isEditing ? 'manual' : initialTab);
   const [category, setCategory] = useState<MealCategory>(editingItem?.category || initialCategory);
 
@@ -1067,9 +1068,31 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
 
   const hasAiAvailable = Boolean(localGeminiApiKey.trim() || gasUrl.trim());
 
+  // 「AI推定」と「食品DB」で入力中の食品名・メモを共通保持する
+  const handleSharedQueryChange = (nextVal: string) => {
+    setAiText(nextVal);
+    setFoodSearch(nextVal);
+    setVisibleFoodLimit(40);
+  };
+
+  const handleSwitchTab = (nextTab: EntryModalTab) => {
+    if (nextTab === 'manual' && !name.trim() && foodSearch.trim()) {
+      setName(foodSearch.trim());
+    }
+    setIsAddMenuOpen(false);
+    setActiveTab(nextTab);
+    if (scrollAreaRef.current) {
+      scrollAreaRef.current.scrollTop = 0;
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-150">
-      <div className="bg-dark-900 border border-dark-700 w-full max-w-md rounded-3xl p-4 sm:p-5 shadow-2xl max-h-[90vh] flex flex-col">
+      <div
+        className={`bg-dark-900 border border-dark-700 w-full max-w-md rounded-3xl p-4 sm:p-5 shadow-2xl flex flex-col ${
+          isEditing ? 'max-h-[90dvh]' : 'h-[84dvh] max-h-[760px]'
+        }`}
+      >
         {/* ヘッダー ＋ 食事区分（1行にスリム統合） */}
         <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-dark-800">
           <div className="flex items-center gap-2 min-w-0">
@@ -1104,10 +1127,10 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
 
         {/* 入力ルート切替タブ（新規追加時） */}
         {!isEditing && (
-          <div className="grid grid-cols-4 gap-1 bg-dark-950 p-1 rounded-2xl border border-dark-800 my-2.5">
+          <div className="grid grid-cols-4 gap-1 bg-dark-950 p-1 rounded-2xl border border-dark-800 my-2.5 shrink-0">
             <button
               type="button"
-              onClick={() => setActiveTab('ai')}
+              onClick={() => handleSwitchTab('ai')}
               className={`py-1.5 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition-all ${
                 activeTab === 'ai'
                   ? 'bg-violet-500/20 text-violet-300 border border-violet-500/40'
@@ -1119,7 +1142,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab('myfood')}
+              onClick={() => handleSwitchTab('myfood')}
               className={`py-1.5 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition-all ${
                 activeTab === 'myfood'
                   ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
@@ -1131,7 +1154,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab('copy')}
+              onClick={() => handleSwitchTab('copy')}
               className={`py-1.5 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition-all ${
                 activeTab === 'copy'
                   ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
@@ -1143,7 +1166,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab('manual')}
+              onClick={() => handleSwitchTab('manual')}
               className={`py-1.5 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition-all ${
                 activeTab === 'manual'
                   ? 'bg-slate-700 text-white'
@@ -1157,7 +1180,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
         )}
 
         {/* 本文スクロール領域 */}
-        <div className="overflow-y-auto flex-1 pr-0.5 space-y-3">
+        <div ref={scrollAreaRef} className="overflow-y-auto flex-1 pr-0.5 space-y-3">
           {/* 1. AI推定タブ */}
           {activeTab === 'ai' && !isEditing && (
             <div className="space-y-3">
@@ -1172,17 +1195,25 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                 </div>
               )}
 
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-300 mb-1">
-                  食べたもののメモ（テキスト入力）
-                </label>
+              <div className="relative">
                 <textarea
                   rows={3}
+                  aria-label="食べたもののメモ（テキスト入力）"
                   value={aiText}
-                  onChange={(e) => setAiText(e.target.value)}
-                  placeholder="例: 鶏むね肉皮なし200g、白米150g、納豆1パック、わかめ味噌汁1杯"
-                  className="w-full bg-dark-800 border border-dark-700 rounded-2xl px-3 py-2 text-xs text-white focus:outline-none focus:border-violet-400 resize-none"
+                  onChange={(e) => handleSharedQueryChange(e.target.value)}
+                  placeholder="食べたものを入力（例: 鶏むね肉200g、白米150g、味噌汁）"
+                  className="w-full bg-dark-800 border border-dark-700 rounded-xl pl-3 pr-7 py-2 text-xs text-white focus:outline-none focus:border-violet-400 resize-none"
                 />
+                {aiText && (
+                  <button
+                    type="button"
+                    onClick={() => handleSharedQueryChange('')}
+                    className="absolute right-2 top-2 text-slate-400 hover:text-white p-0.5"
+                    aria-label="入力をクリア"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
 
               {/* 写真・成分表アップロード */}
@@ -1398,17 +1429,14 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                   <input
                     type="text"
                     value={foodSearch}
-                    onChange={(e) => {
-                      setFoodSearch(e.target.value);
-                      setVisibleFoodLimit(40);
-                    }}
+                    onChange={(e) => handleSharedQueryChange(e.target.value)}
                     placeholder="食品名・店名で検索..."
                     className="w-full bg-dark-800 border border-dark-700 rounded-xl pl-8 pr-7 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
                   />
                   {foodSearch && (
                     <button
                       type="button"
-                      onClick={() => setFoodSearch('')}
+                      onClick={() => handleSharedQueryChange('')}
                       className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-0.5"
                       aria-label="検索をクリア"
                     >
@@ -2540,6 +2568,14 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                         <span>
                           {foodSearch.trim() ? `「${foodSearch.trim()}」をWeb検索` : 'Web公式検索'}
                         </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSwitchTab('ai')}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-violet-500/20 text-violet-300 border border-violet-500/40 text-xs font-bold active:scale-95"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>AI推定へ</span>
                       </button>
                       <button
                         type="button"
