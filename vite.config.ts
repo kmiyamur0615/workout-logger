@@ -33,6 +33,22 @@ export default defineConfig({
       }
     })
   ],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (
+            id.includes('/src/data/chainFoodCatalog') ||
+            id.includes('/src/data/generalFoodCatalog') ||
+            id.includes('/src/data/expandedFoodCatalog')
+          ) {
+            return 'food-catalog';
+          }
+          return undefined;
+        },
+      },
+    },
+  },
   server: {
     port: 3000,
     host: true

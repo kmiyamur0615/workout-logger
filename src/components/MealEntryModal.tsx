@@ -2509,7 +2509,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                   {([
                     { id: 'all', label: 'すべて' },
                     { id: 'general', label: '一般' },
-                    { id: 'web', label: '外食' },
+                    { id: 'web', label: '市販・外食' },
                     { id: 'myfood', label: 'マイ' },
                   ] as const).map((f) => (
                     <button

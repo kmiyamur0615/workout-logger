@@ -29,10 +29,12 @@ import {
 } from '../mock/initialData';
 import { CHAIN_FOOD_CATALOG } from '../data/chainFoodCatalog';
 import { GENERAL_FOOD_CATALOG } from '../data/generalFoodCatalog';
+import { EXPANDED_FOOD_CATALOG } from '../data/expandedFoodCatalog';
 
 export const ALL_PRESET_FOODS: FoodMasterItem[] = [
   ...GENERAL_FOOD_CATALOG,
   ...CHAIN_FOOD_CATALOG,
+  ...EXPANDED_FOOD_CATALOG,
 ];
 
 const PRESET_FOOD_MAP = new Map<string, FoodMasterItem>(
