@@ -140,12 +140,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     const validH = !isNaN(parsedH) && parsedH >= 100 && parsedH <= 250 ? parsedH : (settings.profile?.heightCm || 172);
     const validW = !isNaN(parsedW) && parsedW >= 20 && parsedW <= 300 ? parsedW : (settings.profile?.weightKg || 68);
 
+    const nowIso = new Date().toISOString();
     const updated: AppSettings = {
       ...StorageService.getSettings(),
       profile: {
         heightCm: validH,
         weightKg: validW,
-        weightUpdatedAt: new Date().toISOString(),
+        weightUpdatedAt: nowIso,
+        profileEditedAt: nowIso,
         gender: overrides?.gender ?? gender,
         birthDate: overrides?.birthDate ?? birthDate,
         activityLevel: overrides?.activityLevel ?? activityLevel,
@@ -190,12 +192,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     setHeight(validH.toString());
     setWeight(validW.toString());
 
+    const nowIso = new Date().toISOString();
     const updated: AppSettings = {
-      ...settings,
+      ...StorageService.getSettings(),
       profile: {
         heightCm: validH,
         weightKg: validW,
-        weightUpdatedAt: new Date().toISOString(),
+        weightUpdatedAt: nowIso,
+        profileEditedAt: nowIso,
         gender,
         birthDate,
         activityLevel,
@@ -220,7 +224,15 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   };
 
   const handleFetchWeightFromHealth = () => {
-    commitProfileChange(height, weight, true);
+    const isDirty =
+      height !== String(settings.profile?.heightCm ?? '') ||
+      weight !== String(settings.profile?.weightKg ?? '') ||
+      gender !== (settings.profile?.gender || 'male') ||
+      birthDate !== (settings.profile?.birthDate || '1994-01-01') ||
+      activityLevel !== (settings.profile?.activityLevel || 'light');
+    if (isDirty) {
+      commitProfileChange(height, weight, true);
+    }
     const baseUrl = window.location.origin + window.location.pathname;
     if (window.location.hash || window.location.search) {
       window.history.replaceState({}, document.title, baseUrl);
@@ -990,7 +1002,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold text-slate-300">アプリバージョン</span>
           <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-brand-neon/15 text-brand-neon font-bold">
-            v2.2.1 (タブ切替位置固定・入力引継ぎ)
+            v2.2.2 (身体データ自動リセット不具合修正)
           </span>
         </div>
         <p className="text-[10px] text-slate-400 leading-relaxed">

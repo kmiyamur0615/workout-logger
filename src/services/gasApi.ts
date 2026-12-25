@@ -198,14 +198,19 @@ export const GasApiService = {
     }
   },
 
-  // 身体データ（身長・体重）の送信
-  async syncProfile(gasUrl: string, profile: UserProfile): Promise<boolean> {
+  // 身体データ（身長・体重・性別・生年月日・活動レベル）の送信
+  async syncProfile(
+    gasUrl: string,
+    profile: UserProfile,
+    options?: { weightOnly?: boolean }
+  ): Promise<boolean> {
     if (!gasUrl || !profile) return false;
 
     try {
       const payload = {
         action: 'SAVE_PROFILE',
-        profile
+        profile,
+        weightOnly: Boolean(options?.weightOnly),
       };
 
       const response = await fetch(gasUrl, {

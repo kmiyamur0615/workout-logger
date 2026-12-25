@@ -317,20 +317,43 @@ export function App() {
               }
             : null;
 
+        const localIsUntouched =
+          !localProfile.profileEditedAt &&
+          localProfile.heightCm === 172 &&
+          (localProfile.birthDate || '1994-01-01') === '1994-01-01' &&
+          (localProfile.activityLevel || 'light') === 'light';
         const localIsDefault =
           !localProfile.weightUpdatedAt &&
-          localProfile.heightCm === 172 &&
+          localIsUntouched &&
           localProfile.weightKg === 68;
         let shouldUploadProfile = false;
 
         if (remoteProfile) {
           const localTime = localProfile.weightUpdatedAt ? new Date(localProfile.weightUpdatedAt).getTime() : 0;
           const remoteTime = remoteProfile.weightUpdatedAt ? new Date(remoteProfile.weightUpdatedAt).getTime() : 0;
-          if (localIsDefault || (remoteTime > 0 && remoteTime > localTime)) {
+          if (localIsUntouched) {
+            // Safari等の未設定ブラウザ（ヘルスケアURLで体重だけ更新された場合含む）は、
+            // リモートの身長・性別・生年月日・活動レベルを必ず採用し、体重のみ新しい方を保持する
+            const keepLocalWeight = localTime > remoteTime && localProfile.weightKg > 0;
             const updatedSettings: AppSettings = {
               ...latestSettings,
               profile: {
                 ...remoteProfile,
+                weightKg: keepLocalWeight ? localProfile.weightKg : remoteProfile.weightKg,
+                weightUpdatedAt: keepLocalWeight ? localProfile.weightUpdatedAt : remoteProfile.weightUpdatedAt,
+                gender: data.profile.gender || localProfile.gender,
+                birthDate: data.profile.birthDate || localProfile.birthDate,
+                activityLevel: data.profile.activityLevel || localProfile.activityLevel,
+              },
+            };
+            StorageService.saveSettings(updatedSettings);
+            setSettings(updatedSettings);
+          } else if (remoteTime > 0 && remoteTime > localTime) {
+            const updatedSettings: AppSettings = {
+              ...latestSettings,
+              profile: {
+                ...remoteProfile,
+                profileEditedAt: localProfile.profileEditedAt,
                 gender: data.profile.gender || localProfile.gender,
                 birthDate: data.profile.birthDate || localProfile.birthDate,
                 activityLevel: data.profile.activityLevel || localProfile.activityLevel,
@@ -665,7 +688,10 @@ export function App() {
         GasApiService.syncBodyMetrics(latestSettings.gasWebAppUrl, syncedBody.syncedLogs).catch(e =>
           console.error('体組成取得後のGAS同期失敗:', e)
         );
-        GasApiService.syncProfile(latestSettings.gasWebAppUrl, latestSettings.profile).catch(e =>
+        // Appleヘルスケア共有URLからは体重のみをGASへ反映し、別ブラウザ初期値で身長・生年月日・活動レベルを上書きしない
+        GasApiService.syncProfile(latestSettings.gasWebAppUrl, latestSettings.profile, {
+          weightOnly: true,
+        }).catch(e =>
           console.error('プロフィール体重のGAS同期失敗:', e)
         );
       }
@@ -1173,11 +1199,13 @@ export function App() {
   };
 
   const handleSaveUserProfileFromNutrition = (profile: UserProfile) => {
+    const nowIso = new Date().toISOString();
     const updatedSettings: AppSettings = {
       ...StorageService.getSettings(),
       profile: {
         ...profile,
-        weightUpdatedAt: new Date().toISOString(),
+        weightUpdatedAt: nowIso,
+        profileEditedAt: nowIso,
       },
     };
     StorageService.saveSettings(updatedSettings);

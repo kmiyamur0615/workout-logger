@@ -147,6 +147,7 @@ export interface UserProfile {
   heightCm: number; // 身長 (cm)
   weightKg: number; // 体重 (kg)
   weightUpdatedAt?: string;
+  profileEditedAt?: string; // ユーザーが身長・性別・生年月日・活動レベル等を明示編集した日時
   gender?: Gender;
   birthDate?: string; // "YYYY-MM-DD"
   age?: number; // 生年月日未設定時のフォールバック年齢

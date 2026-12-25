@@ -1048,6 +1048,7 @@ function doPost(e) {
     // 身体データ（身長・体重・性別・生年月日・活動レベル）の保存
     if (data.action === 'SAVE_PROFILE' && data.profile) {
       const p = data.profile;
+      const weightOnly = Boolean(data.weightOnly);
       let profSheet = ss.getSheetByName('user_profile');
       if (!profSheet) {
         profSheet = ss.insertSheet('user_profile');
@@ -1059,16 +1060,51 @@ function doPost(e) {
           profSheet.getRange(1, 4, 1, 3).setValues([['gender', 'birth_date', 'activity_level']]);
         }
       }
+
       const updatedAt = p.weightUpdatedAt || new Date().toISOString();
+      const hasExistingRow = profSheet.getLastRow() >= 2;
+      const existingRow = hasExistingRow
+        ? profSheet.getRange(2, 1, 1, 6).getValues()[0]
+        : [172, 68, '', '', '', ''];
+
+      // 既存データがある場合に、別ブラウザ（Safari等）の初期デフォルト値で身長・生年月日・活動レベルを上書きしない保護
+      const incomingHeight = Number(p.heightCm) || 0;
+      const incomingWeight = Number(p.weightKg) || 0;
+      const incomingGender = p.gender ? String(p.gender).trim() : '';
+      const incomingBirth = p.birthDate ? String(p.birthDate).trim() : '';
+      const incomingActivity = p.activityLevel ? String(p.activityLevel).trim() : '';
+      const looksLikeUneditedDefault =
+        !p.profileEditedAt &&
+        incomingHeight === 172 &&
+        (incomingGender === '' || incomingGender === 'male') &&
+        (incomingBirth === '' || incomingBirth === '1994-01-01') &&
+        (incomingActivity === '' || incomingActivity === 'light');
+
+      const preserveExistingMeta = hasExistingRow && (weightOnly || looksLikeUneditedDefault);
+
+      const finalHeight = preserveExistingMeta && Number(existingRow[0]) > 0
+        ? Number(existingRow[0])
+        : (incomingHeight > 0 ? incomingHeight : (Number(existingRow[0]) || 172));
+      const finalWeight = incomingWeight > 0 ? incomingWeight : (Number(existingRow[1]) || 68);
+      const finalGender = preserveExistingMeta && existingRow[3]
+        ? String(existingRow[3])
+        : (incomingGender || String(existingRow[3] || ''));
+      const finalBirth = preserveExistingMeta && existingRow[4]
+        ? normalizeDateKeyGAS(existingRow[4]) || String(existingRow[4])
+        : (incomingBirth || (existingRow[4] ? (normalizeDateKeyGAS(existingRow[4]) || String(existingRow[4])) : ''));
+      const finalActivity = preserveExistingMeta && existingRow[5]
+        ? String(existingRow[5])
+        : (incomingActivity || String(existingRow[5] || ''));
+
       const rowValues = [
-        Number(p.heightCm) || 172,
-        Number(p.weightKg) || 68,
+        finalHeight,
+        finalWeight,
         updatedAt,
-        p.gender || '',
-        p.birthDate || '',
-        p.activityLevel || ''
+        finalGender,
+        finalBirth,
+        finalActivity
       ];
-      if (profSheet.getLastRow() >= 2) {
+      if (hasExistingRow) {
         profSheet.getRange(2, 1, 1, 6).setValues([rowValues]);
       } else {
         profSheet.appendRow(rowValues);
