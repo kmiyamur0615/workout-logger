@@ -323,19 +323,16 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
   const todayStr = toDateKey(new Date());
 
   return (
-    <div className="pb-28 px-4 pt-3 max-w-lg mx-auto space-y-4 animate-in fade-in duration-150">
+    <div className="pb-28 px-4 pt-3 max-w-lg mx-auto space-y-3.5">
       {/* 画面ヘッダー ＆ 表示切替 */}
-      <div className="flex items-center justify-between px-1">
-        <div className="flex items-center gap-1.5">
-          <CalendarIcon className="w-4 h-4 text-blue-400 shrink-0" />
-          <h2 className="text-sm font-bold text-white tracking-tight">トレーニング履歴</h2>
-        </div>
+      <div className="flex items-center justify-between px-0.5">
+        <h2 className="text-[15px] font-semibold text-white tracking-tight">履歴</h2>
 
-        <div className="flex items-center gap-1 bg-dark-850 p-1 rounded-xl border border-dark-800">
+        <div className="flex items-center gap-0.5 bg-dark-850 p-1 rounded-xl border border-dark-800">
           <button
             onClick={() => setViewMode('calendar')}
-            className={`px-2 py-1 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1 ${
-              viewMode === 'calendar' ? 'bg-blue-500 text-white shadow-sm' : 'text-slate-400 hover:text-white'
+            className={`px-2 py-1 rounded-lg text-[11px] font-medium transition-colors flex items-center gap-1 ${
+              viewMode === 'calendar' ? 'bg-white text-dark-950 font-semibold' : 'text-slate-400 hover:text-white'
             }`}
           >
             <CalendarIcon className="w-3 h-3" />
@@ -343,21 +340,21 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
           </button>
           <button
             onClick={() => setViewMode('list')}
-            className={`px-2 py-1 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1 ${
-              viewMode === 'list' ? 'bg-blue-500 text-white shadow-sm' : 'text-slate-400 hover:text-white'
+            className={`px-2 py-1 rounded-lg text-[11px] font-medium transition-colors flex items-center gap-1 ${
+              viewMode === 'list' ? 'bg-white text-dark-950 font-semibold' : 'text-slate-400 hover:text-white'
             }`}
           >
             <ListFilter className="w-3 h-3" />
-            <span>全リスト</span>
+            <span>一覧</span>
           </button>
           <button
             onClick={() => setViewMode('max')}
-            className={`px-2 py-1 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1 ${
-              viewMode === 'max' ? 'bg-amber-500 text-dark-950 shadow-sm' : 'text-amber-400/90 hover:text-amber-300'
+            className={`px-2 py-1 rounded-lg text-[11px] font-medium transition-colors flex items-center gap-1 ${
+              viewMode === 'max' ? 'bg-white text-dark-950 font-semibold' : 'text-slate-400 hover:text-white'
             }`}
           >
             <Trophy className="w-3 h-3" />
-            <span>Max値</span>
+            <span>Max</span>
           </button>
         </div>
       </div>
@@ -366,7 +363,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
       {viewMode === 'calendar' && (
         <div className="space-y-4">
           {/* 月間カレンダーカード */}
-          <div className="bg-dark-850 border border-dark-800 rounded-3xl p-4 shadow-xl">
+          <div className="bg-dark-850 border border-dark-800 rounded-2xl p-4">
             {/* カレンダーヘッダー */}
             <div className="flex items-center justify-between mb-3 px-1">
               <div className="flex items-center gap-2">
@@ -400,18 +397,18 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
             </div>
 
             {/* 当月サマリーバッジ */}
-            <div className="flex flex-wrap items-center gap-2 mb-3 px-1 text-[11px]">
-              <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-brand-dim text-brand-neon font-bold">
-                <span className="w-2 h-2 rounded-full bg-brand-neon" />
-                筋トレ: {currentMonthStats.strengthDays}日
+            <div className="flex flex-wrap items-center gap-1.5 mb-3 px-0.5 text-[11px]">
+              <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-dark-900 border border-dark-800 text-slate-300 font-medium">
+                <span className="w-1.5 h-1.5 rounded-full bg-brand-neon" />
+                筋トレ {currentMonthStats.strengthDays}日
               </span>
-              <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/10 text-amber-400 font-bold">
-                <span className="w-2 h-2 rounded-full bg-amber-400" />
-                有酸素: {currentMonthStats.cardioDays}日
+              <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-dark-900 border border-dark-800 text-slate-300 font-medium">
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                有酸素 {currentMonthStats.cardioDays}日
               </span>
-              <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-violet-500/10 text-violet-300 font-bold">
-                <span className="w-2 h-2 rounded-full bg-violet-400" />
-                食事: {currentMonthStats.mealDays}日
+              <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-dark-900 border border-dark-800 text-slate-300 font-medium">
+                <span className="w-1.5 h-1.5 rounded-full bg-blue-400" />
+                食事 {currentMonthStats.mealDays}日
               </span>
             </div>
 
@@ -445,28 +442,28 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                     key={item.dateStr}
                     type="button"
                     onClick={() => setSelectedDateStr(item.dateStr!)}
-                    className={`h-11 rounded-xl flex flex-col items-center justify-center relative transition-all active:scale-95 ${
+                    className={`h-11 rounded-lg flex flex-col items-center justify-center relative transition-colors active:scale-95 ${
                       isSelected
-                        ? 'bg-blue-600/30 border-2 border-blue-400 shadow-md'
+                        ? 'bg-white/15 border border-white'
                         : isToday
-                        ? 'bg-dark-800/80 border border-slate-600'
+                        ? 'bg-dark-800 border border-dark-600'
                         : 'hover:bg-dark-800/60'
                     }`}
                   >
-                    <span className={`text-xs font-mono ${isToday ? 'font-black text-white' : 'text-slate-300 font-semibold'}`}>
+                    <span className={`text-xs font-mono ${isToday || isSelected ? 'font-semibold text-white' : 'text-slate-400 font-normal'}`}>
                       {item.dayNumber}
                     </span>
 
                     {/* 筋トレ・有酸素・食事のカラーインジケータードット */}
                     <div className="flex items-center gap-1 mt-0.5 h-1.5">
                       {hasStrength && (
-                        <span className="w-1.5 h-1.5 rounded-full bg-brand-neon shadow-sm shadow-brand-neon" title="筋トレ" />
+                        <span className="w-1 h-1 rounded-full bg-brand-neon" title="筋トレ" />
                       )}
                       {hasCardio && (
-                        <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shadow-sm shadow-amber-400" title="有酸素" />
+                        <span className="w-1 h-1 rounded-full bg-amber-400" title="有酸素" />
                       )}
                       {hasMeals && (
-                        <span className="w-1.5 h-1.5 rounded-full bg-violet-400 shadow-sm shadow-violet-400" title="食事" />
+                        <span className="w-1 h-1 rounded-full bg-blue-400" title="食事" />
                       )}
                     </div>
                   </button>
@@ -491,14 +488,14 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
               <div className="space-y-3">
                 {/* 選択日の食事サマリー */}
                 {selectedDayData.meals.length > 0 && (
-                  <div className="bg-dark-850 border border-dark-800 rounded-2xl p-3.5 shadow-md space-y-2">
+                  <div className="bg-dark-850 border border-dark-800 rounded-xl p-3.5 space-y-2">
                     <div className="flex items-center justify-between">
-                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-violet-500/15 text-violet-300 text-[10px] font-bold">
-                        <Utensils className="w-3 h-3" />
+                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-dark-800 border border-dark-700 text-slate-200 text-[10px] font-medium">
+                        <Utensils className="w-3 h-3 text-blue-400" />
                         <span>食事 ({selectedDayMealSummary.itemCount}品目)</span>
                       </span>
-                      <span className="text-sm font-mono font-black text-violet-300">
-                        {selectedDayMealSummary.calories} <span className="text-[10px] font-normal">kcal</span>
+                      <span className="text-sm font-mono font-semibold text-white">
+                        {selectedDayMealSummary.calories} <span className="text-[10px] font-normal text-slate-400">kcal</span>
                       </span>
                     </div>
                     <div className="text-[11px] font-mono text-slate-300 flex flex-wrap gap-x-3">
@@ -518,7 +515,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                   const isExpanded = expandedSessionId === session.id;
 
                   return (
-                    <div key={session.id} className="bg-dark-850 border border-dark-800 rounded-2xl overflow-hidden shadow-md">
+                    <div key={session.id} className="bg-dark-850 border border-dark-800 rounded-xl overflow-hidden">
                       <div
                         onClick={() => setExpandedSessionId(isExpanded ? null : session.id)}
                         className="p-3.5 cursor-pointer hover:bg-dark-800/50 transition-colors"
@@ -621,7 +618,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
 
                 {/* 選択日の有酸素ログ */}
                 {selectedDayData.cardio.map((log) => (
-                  <div key={log.id} className="bg-dark-850 border border-dark-800 rounded-2xl p-3.5 shadow-md">
+                  <div key={log.id} className="bg-dark-850 border border-dark-800 rounded-xl p-3.5">
                     <div className="flex items-center justify-between mb-1.5">
                       <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-400 text-[10px] font-bold">
                         <Activity className="w-3 h-3" />
@@ -673,7 +670,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
       {viewMode === 'list' && (
         <div className="space-y-3">
           {sessions.length === 0 && cardioLogs.length === 0 && mealLogs.length === 0 ? (
-            <div className="text-center py-16 bg-dark-850 border border-dark-800 rounded-3xl">
+            <div className="text-center py-16 bg-dark-850 border border-dark-800 rounded-2xl">
               <CalendarIcon className="w-12 h-12 text-slate-600 mx-auto mb-2" />
               <p className="text-sm font-bold text-slate-300">記録がありません</p>
             </div>
@@ -696,14 +693,14 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
                           <span className="w-2 h-2 rounded-full bg-amber-400" />
                         )}
                         {entry.meals.length > 0 && (
-                          <span className="w-2 h-2 rounded-full bg-violet-400" />
+                          <span className="w-1.5 h-1.5 rounded-full bg-blue-400" />
                         )}
                       </div>
                     </div>
 
                     {listMealSum && (
                       <div className="flex items-center justify-between text-xs py-1 border-b border-dark-800/40">
-                        <span className="text-violet-300 font-semibold flex items-center gap-1">
+                        <span className="text-slate-300 font-medium flex items-center gap-1">
                           <Utensils className="w-3.5 h-3.5" />
                           <span>食事 ({listMealSum.itemCount}品)</span>
                         </span>
@@ -786,7 +783,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
       {viewMode === 'max' && (
         <div className="space-y-3">
           {exerciseMaxList.length === 0 ? (
-            <div className="text-center py-16 bg-dark-850 border border-dark-800 rounded-3xl">
+            <div className="text-center py-16 bg-dark-850 border border-dark-800 rounded-2xl">
               <Trophy className="w-12 h-12 text-slate-600 mx-auto mb-2" />
               <p className="text-sm font-bold text-slate-300">筋トレの記録がありません</p>
             </div>
@@ -795,7 +792,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
               {exerciseMaxList.map((item) => (
                 <div
                   key={item.exerciseName}
-                  className="bg-dark-850 border border-dark-800 rounded-2xl p-3.5 shadow-md space-y-2"
+                  className="bg-dark-850 border border-dark-800 rounded-xl p-3.5 space-y-2"
                 >
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-1.5">
@@ -840,7 +837,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
       {/* 筋トレ編集モーダル */}
       {editingSession && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-150">
-          <div className="bg-dark-900 border border-dark-700 w-full max-w-md rounded-3xl p-5 shadow-2xl max-h-[90vh] flex flex-col">
+          <div className="bg-dark-900 border border-dark-700 w-full max-w-md rounded-2xl p-5 shadow-2xl max-h-[90vh] flex flex-col">
             <div className="flex items-center justify-between pb-3 border-b border-dark-800">
               <div className="flex items-center gap-2">
                 <Dumbbell className="w-5 h-5 text-brand-neon" />
@@ -965,7 +962,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
               <button
                 type="button"
                 onClick={handleSaveEditedSession}
-                className="flex-1 py-2.5 rounded-xl bg-brand-neon hover:bg-green-400 text-dark-950 text-xs font-black shadow-lg shadow-brand-neon/20 flex items-center justify-center gap-1"
+                className="flex-1 py-2.5 rounded-xl bg-white hover:bg-slate-200 text-dark-950 text-xs font-semibold flex items-center justify-center gap-1"
               >
                 <Check className="w-4 h-4 stroke-[2.5]" />
                 <span>保存する</span>
@@ -978,7 +975,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
       {/* 有酸素編集モーダル */}
       {editingCardio && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-150">
-          <div className="bg-dark-900 border border-dark-700 w-full max-w-sm rounded-3xl p-5 shadow-2xl flex flex-col">
+          <div className="bg-dark-900 border border-dark-700 w-full max-w-sm rounded-2xl p-5 shadow-2xl flex flex-col">
             <div className="flex items-center justify-between pb-3 border-b border-dark-800">
               <div className="flex items-center gap-2">
                 <Activity className="w-5 h-5 text-amber-400" />
@@ -1125,7 +1122,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
               <button
                 type="button"
                 onClick={handleSaveEditedCardio}
-                className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-dark-950 text-xs font-black shadow-lg shadow-amber-500/20 flex items-center justify-center gap-1"
+                className="flex-1 py-2.5 rounded-xl bg-white hover:bg-slate-200 text-dark-950 text-xs font-semibold flex items-center justify-center gap-1"
               >
                 <Check className="w-4 h-4 stroke-[2.5]" />
                 <span>保存する</span>

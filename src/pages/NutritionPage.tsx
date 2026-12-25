@@ -4,7 +4,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Plus,
-  Sparkles,
+  ScanLine,
   Copy,
   TrendingUp,
   Sliders,
@@ -170,7 +170,7 @@ const SimpleNutritionLineChart: React.FC<{
   const yTicks = [0, Math.round(maxVal / 2), Math.round(maxVal)];
 
   return (
-    <div className="bg-dark-850 border border-dark-800 rounded-3xl p-4 space-y-2">
+    <div className="bg-dark-850 border border-dark-800 rounded-2xl p-4 space-y-2">
       <div className="flex items-center justify-between px-1">
         <span className="text-xs font-bold text-white">{title}</span>
         <span className="text-[11px] font-mono text-slate-300">
@@ -188,7 +188,7 @@ const SimpleNutritionLineChart: React.FC<{
                 y1={y}
                 x2={width - padRight}
                 y2={y}
-                stroke="#1e293b"
+                stroke="#24242b"
                 strokeWidth="1"
               />
               <text
@@ -637,32 +637,32 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
   };
 
   return (
-    <div className="pb-28 px-4 pt-3 max-w-lg mx-auto space-y-4 animate-in fade-in duration-150">
+    <div className="pb-28 px-4 pt-3 max-w-lg mx-auto space-y-3.5">
       {/* ヘッダー & サブタブ切替 */}
-      <div className="flex items-center justify-between px-1">
+      <div className="flex items-center justify-between px-0.5">
         <div className="flex items-center gap-1.5">
-          <Utensils className="w-4 h-4 text-violet-400 shrink-0" />
-          <h2 className="text-sm font-bold text-white tracking-tight">食事・栄養管理</h2>
+          <Utensils className="w-4 h-4 text-slate-400 shrink-0" />
+          <h2 className="text-[15px] font-semibold text-white tracking-tight">食事・栄養</h2>
         </div>
 
-        <div className="flex items-center gap-1 bg-dark-850 p-1 rounded-xl border border-dark-800">
+        <div className="flex items-center gap-0.5 bg-dark-850 p-1 rounded-xl border border-dark-800">
           <button
             type="button"
             onClick={() => setSubTab('log')}
-            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors ${
               subTab === 'log'
-                ? 'bg-violet-500 text-white shadow-sm'
+                ? 'bg-white text-dark-950 font-semibold'
                 : 'text-slate-400 hover:text-white'
             }`}
           >
-            今日の食事
+            今日
           </button>
           <button
             type="button"
             onClick={() => setSubTab('trends')}
-            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1 ${
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors flex items-center gap-1 ${
               subTab === 'trends'
-                ? 'bg-violet-500 text-white shadow-sm'
+                ? 'bg-white text-dark-950 font-semibold'
                 : 'text-slate-400 hover:text-white'
             }`}
           >
@@ -672,14 +672,14 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
           <button
             type="button"
             onClick={() => setSubTab('goal')}
-            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1 ${
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors flex items-center gap-1 ${
               subTab === 'goal'
-                ? 'bg-violet-500 text-white shadow-sm'
+                ? 'bg-white text-dark-950 font-semibold'
                 : 'text-slate-400 hover:text-white'
             }`}
           >
             <Sliders className="w-3 h-3" />
-            <span>目標プラン</span>
+            <span>目標</span>
           </button>
         </div>
       </div>
@@ -735,18 +735,18 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
             </button>
 
             <div className="flex items-center gap-2">
-              <span className="text-sm font-extrabold text-white">
+              <span className="text-sm font-semibold text-white">
                 {formatDateLabel(selectedDateKey)}
               </span>
               {selectedDateKey === todayKey ? (
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-300 border border-violet-500/30 font-bold">
+                <span className="text-[10px] px-2 py-0.5 rounded-md bg-dark-800 text-slate-300 border border-dark-700 font-medium">
                   今日
                 </span>
               ) : (
                 <button
                   type="button"
                   onClick={() => setSelectedDateKey(todayKey)}
-                  className="text-[10px] px-2 py-0.5 rounded-full bg-dark-800 text-slate-300 border border-dark-700 hover:text-white"
+                  className="text-[10px] px-2 py-0.5 rounded-md bg-dark-800 text-slate-300 border border-dark-700 hover:text-white"
                 >
                   今日へ
                 </button>
@@ -764,7 +764,7 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
           </div>
 
           {/* 目標 vs 実摂食量 差分ダッシュボード */}
-          <div className="bg-dark-850 border border-dark-800 rounded-3xl p-4 shadow-xl space-y-3.5">
+          <div className="bg-dark-850 border border-dark-800 rounded-2xl p-4 space-y-3.5">
             {targets.isBelowBmr && (
               <button
                 type="button"
@@ -799,9 +799,9 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
               </div>
 
               <div className="text-right font-mono">
-                <div className="text-xs text-slate-300">
-                  摂取 <span className="font-black text-white">{dayTotals.calories}</span> /{' '}
-                  <span className="text-violet-300 font-bold">{targets.effectiveTargetCalories}</span> kcal
+                <div className="text-xs text-slate-400">
+                  摂取 <span className="font-semibold text-white">{dayTotals.calories}</span> /{' '}
+                  <span className="text-slate-200 font-medium">{targets.effectiveTargetCalories}</span> kcal
                 </div>
                 <div className="text-[10px] text-slate-400 mt-0.5 flex items-center justify-end gap-1">
                   <Flame className="w-3 h-3 text-amber-400" />
@@ -819,10 +819,10 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
               </div>
             </div>
 
-            <div className="h-2.5 rounded-full bg-dark-950 overflow-hidden border border-dark-800">
+            <div className="h-2 rounded-full bg-dark-950 overflow-hidden border border-dark-800">
               <div
                 className={`h-full rounded-full transition-all duration-300 ${
-                  remainingCalories < 0 ? 'bg-rose-500' : 'bg-gradient-to-r from-violet-500 to-fuchsia-400'
+                  remainingCalories < 0 ? 'bg-rose-400' : 'bg-slate-100'
                 }`}
                 style={{ width: `${caloriePct}%` }}
               />
@@ -954,7 +954,7 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
                   <button
                     type="button"
                     onClick={handleSyncDayToHealth}
-                    className="w-full py-2.5 px-3 rounded-2xl bg-dark-800 hover:bg-dark-750 border border-violet-500/35 text-xs font-bold text-violet-300 flex items-center justify-center gap-2 active:scale-98 transition-all"
+                    className="w-full py-2.5 px-3 rounded-xl bg-dark-800 hover:bg-dark-750 border border-dark-700 text-xs font-medium text-slate-200 flex items-center justify-center gap-2 active:scale-98 transition-colors"
                   >
                     <Smartphone className="w-4 h-4" />
                     <span>
@@ -982,14 +982,14 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
               return (
                 <div
                   key={cat}
-                  className="bg-dark-850 border border-dark-800 rounded-3xl p-4 shadow-lg space-y-2.5"
+                  className="bg-dark-850 border border-dark-800 rounded-2xl p-4 space-y-2.5"
                 >
                   <div className="flex items-center justify-between">
                     <div>
                       <div className="flex items-center gap-2">
-                        <h3 className="text-sm font-extrabold text-white">{meta.label}</h3>
+                        <h3 className="text-sm font-semibold text-white">{meta.label}</h3>
                         {catItems.length > 0 && (
-                          <span className="text-xs font-mono font-black text-violet-300">
+                          <span className="text-xs font-mono font-semibold text-slate-300">
                             {catSum.calories} kcal
                           </span>
                         )}
@@ -1027,11 +1027,11 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
                             editingItem: null,
                           });
                         }}
-                        className="p-1.5 rounded-xl bg-violet-500/15 text-violet-300 border border-violet-500/30 active:scale-95"
+                        className="p-1.5 rounded-lg bg-dark-800 hover:bg-dark-750 text-slate-300 hover:text-white border border-dark-700 active:scale-95"
                         title="AIで写真・テキストから判定"
                         aria-label="AI判定"
                       >
-                        <Sparkles className="w-3.5 h-3.5" />
+                        <ScanLine className="w-3.5 h-3.5" />
                       </button>
                       <button
                         type="button"
@@ -1044,7 +1044,7 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
                             editingItem: null,
                           });
                         }}
-                        className="px-2.5 py-1.5 rounded-xl bg-violet-500 text-white text-[11px] font-bold flex items-center gap-1 shadow-sm active:scale-95"
+                        className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-200 text-dark-950 text-[11px] font-semibold flex items-center gap-1 active:scale-95"
                       >
                         <Plus className="w-3 h-3 stroke-[2.5]" />
                         <span>追加</span>
@@ -1131,7 +1131,7 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
 
                           {/* 数量・倍率の任意入力（削除・マイフード登録はアイテムタップの編集モーダル内に集約） */}
                           <div
-                            className="flex items-center bg-dark-800 border border-dark-700 rounded-lg px-1.5 py-0.5 focus-within:border-violet-400 shrink-0"
+                            className="flex items-center bg-dark-800 border border-dark-700 rounded-lg px-1.5 py-0.5 focus-within:border-slate-400 shrink-0"
                             title="数量・倍率を任意の数値で変更"
                           >
                             <span className="text-[10px] font-mono text-slate-400 mr-0.5">×</span>
@@ -1176,7 +1176,7 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
                   type="button"
                   onClick={() => setTrendAgg(m.id)}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-bold ${
-                    trendAgg === m.id ? 'bg-violet-500 text-white' : 'text-slate-400'
+                    trendAgg === m.id ? 'bg-white text-dark-950 font-semibold' : 'text-slate-400'
                   }`}
                 >
                   {m.label}
@@ -1207,7 +1207,7 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
           <SimpleNutritionLineChart
             title="摂取カロリー推移"
             unit="kcal"
-            colorHex="#a78bfa"
+            colorHex="#e4e4e7"
             targetValue={targets.baseTargetCalories}
             targetLabel="目標"
             points={trendPoints}
@@ -1239,7 +1239,7 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
               trendPoints.reduce((s, p) => s + p.carbsG * p.daysCount, 0) / totalRecordedDays
             );
             return (
-              <div className="bg-dark-850 border border-dark-800 rounded-3xl p-4 space-y-2">
+              <div className="bg-dark-850 border border-dark-800 rounded-2xl p-4 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-white">期間平均サマリー</span>
                   <span className="text-[10px] font-mono text-slate-400">記録 {totalRecordedDays}日分</span>
@@ -1270,13 +1270,13 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
       {subTab === 'goal' && (
         <div className="space-y-4">
           {/* リアルタイム計算プレビュー */}
-          <div className="bg-gradient-to-br from-violet-500/20 to-fuchsia-500/10 border border-violet-500/30 rounded-3xl p-4 space-y-3 shadow-lg">
+          <div className="bg-dark-850 border border-dark-700 rounded-2xl p-4 space-y-3">
             <div className="flex items-center justify-between">
               <div>
-                <div className="text-[11px] font-bold text-violet-300">
+                <div className="text-[11px] font-medium text-slate-400">
                   算出された1日の目標摂取量
                 </div>
-                <div className="text-3xl font-black text-white font-mono">
+                <div className="text-3xl font-semibold text-white font-mono tracking-tight">
                   {targets.baseTargetCalories.toLocaleString()}{' '}
                   <span className="text-xs font-normal text-slate-300">kcal / 日</span>
                 </div>
@@ -1348,7 +1348,7 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
           </div>
 
           {/* 身体プロフィール（性別・生年月日・身長・体重・活動レベル） */}
-          <div className="bg-dark-850 border border-dark-800 rounded-3xl p-4 space-y-3">
+          <div className="bg-dark-850 border border-dark-800 rounded-2xl p-4 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-bold text-white">基礎代謝の計算用プロフィール</h3>
               <span className="text-[10px] font-mono text-slate-400">
@@ -1379,7 +1379,7 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
                     }}
                     className={`py-1.5 rounded-lg text-xs font-bold ${
                       (userProfile.gender || 'male') === g
-                        ? 'bg-violet-500 text-white'
+                        ? 'bg-white text-dark-950 font-semibold'
                         : 'text-slate-400'
                   }`}
                   >
@@ -1473,7 +1473,7 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
           </div>
 
           {/* 減量目標の調節 */}
-          <div className="bg-dark-850 border border-dark-800 rounded-3xl p-4 space-y-3">
+          <div className="bg-dark-850 border border-dark-800 rounded-2xl p-4 space-y-3">
             <h3 className="text-xs font-bold text-white">減量・増量目標の調節</h3>
 
             <div className="grid grid-cols-3 gap-1 bg-dark-900 p-1 rounded-xl border border-dark-800">
@@ -1507,7 +1507,7 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
                   }}
                   className={`py-1.5 rounded-lg text-[11px] font-bold ${
                     nutritionGoal.goalMode === m.id
-                      ? 'bg-violet-500 text-white'
+                      ? 'bg-white text-dark-950 font-semibold'
                       : 'text-slate-400'
                   }`}
                 >
@@ -1526,14 +1526,14 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
                         key={p.label}
                         type="button"
                         onClick={() => updateGoalField('weeklyWeightChangeKg', p.weeklyKg)}
-                        className={`p-2 rounded-xl border text-center transition-all ${
+                        className={`p-2 rounded-xl border text-center transition-colors ${
                           active
-                            ? 'bg-violet-500/20 border-violet-400 text-white'
-                            : 'bg-dark-900/70 border-dark-800 text-slate-300'
+                            ? 'bg-dark-800 border-white text-white'
+                            : 'bg-dark-900 border-dark-800 text-slate-400'
                         }`}
                       >
-                        <div className="text-[11px] font-bold">{p.label}</div>
-                        <div className="text-[10px] font-mono text-violet-300">{p.badge}</div>
+                        <div className="text-[11px] font-semibold">{p.label}</div>
+                        <div className={`text-[10px] font-mono ${active ? 'text-slate-200' : 'text-slate-500'}`}>{p.badge}</div>
                       </button>
                     );
                   })}
@@ -1605,7 +1605,7 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
           </div>
 
           {/* 目標PFC・塩分・食物繊維・運動連動 */}
-          <div className="bg-dark-850 border border-dark-800 rounded-3xl p-4 space-y-3">
+          <div className="bg-dark-850 border border-dark-800 rounded-2xl p-4 space-y-3">
             <h3 className="text-xs font-bold text-white">PFC配分・塩分・運動連動</h3>
 
             <div className="grid grid-cols-3 gap-1 bg-dark-900 p-1 rounded-xl border border-dark-800">
@@ -1634,7 +1634,7 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
                   }}
                   className={`py-1.5 rounded-lg text-[11px] font-bold ${
                     nutritionGoal.pfcMode === m.id
-                      ? 'bg-violet-500 text-white'
+                      ? 'bg-white text-dark-950 font-semibold'
                       : 'text-slate-400'
                   }`}
                 >
@@ -1794,7 +1794,7 @@ export const NutritionPage: React.FC<NutritionPageProps> = ({
                   updateGoalField('addExerciseCalories', !nutritionGoal.addExerciseCalories)
                 }
                 className={`w-11 h-6 rounded-full transition-colors relative flex items-center p-0.5 shrink-0 ${
-                  nutritionGoal.addExerciseCalories ? 'bg-violet-500' : 'bg-dark-700'
+                  nutritionGoal.addExerciseCalories ? 'bg-brand-neon' : 'bg-dark-700'
                 }`}
               >
                 <span

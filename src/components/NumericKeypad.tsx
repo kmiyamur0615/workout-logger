@@ -66,7 +66,7 @@ export const NumericKeypad: React.FC<NumericKeypadProps> = ({
             key={btn.label}
             type="button"
             onClick={() => onQuickAdd(btn.val)}
-            className="py-2 rounded-lg bg-dark-800 hover:bg-dark-700 active:scale-95 text-xs font-semibold text-brand-neon border border-brand-accent/20 transition-all flex items-center justify-center"
+            className="py-2 rounded-lg bg-dark-800 hover:bg-dark-700 active:scale-95 text-xs font-medium text-slate-200 border border-dark-700 transition-colors flex items-center justify-center"
           >
             {btn.label}
           </button>
@@ -100,7 +100,7 @@ export const NumericKeypad: React.FC<NumericKeypadProps> = ({
         <button
           type="button"
           onClick={onConfirm}
-          className="w-full h-11 rounded-lg bg-brand-neon hover:bg-green-400 active:scale-98 text-dark-950 font-bold text-sm tracking-wide transition-all flex items-center justify-center gap-1.5 shadow-lg shadow-brand-neon/20"
+          className="w-full h-11 rounded-lg bg-white hover:bg-slate-200 active:scale-98 text-dark-950 font-semibold text-sm transition-colors flex items-center justify-center gap-1.5"
         >
           <Check className="w-4 h-4 stroke-[3]" />
           <span>OK</span>

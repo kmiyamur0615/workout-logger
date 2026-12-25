@@ -17,18 +17,17 @@ export const Navigation: React.FC<NavigationProps> = ({
   hapticsEnabled = true,
 }) => {
   const tabs = [
-    { id: 'body' as TabType, label: '体組成', icon: Scale, activeColor: 'text-cyan-400' },
-    { id: 'nutrition' as TabType, label: '食事', icon: Utensils, activeColor: 'text-violet-400' },
-    { 
-      id: 'workout' as TabType, 
-      label: '筋トレ', 
-      icon: Dumbbell, 
-      activeColor: 'text-brand-neon',
-      badge: hasActiveWorkout 
+    { id: 'body' as TabType, label: '体組成', icon: Scale },
+    { id: 'nutrition' as TabType, label: '食事', icon: Utensils },
+    {
+      id: 'workout' as TabType,
+      label: '筋トレ',
+      icon: Dumbbell,
+      badge: hasActiveWorkout
     },
-    { id: 'cardio' as TabType, label: '有酸素', icon: Activity, activeColor: 'text-amber-400' },
-    { id: 'history' as TabType, label: '履歴', icon: CalendarDays, activeColor: 'text-blue-400' },
-    { id: 'settings' as TabType, label: '設定', icon: Settings, activeColor: 'text-slate-200' },
+    { id: 'cardio' as TabType, label: '有酸素', icon: Activity },
+    { id: 'history' as TabType, label: '履歴', icon: CalendarDays },
+    { id: 'settings' as TabType, label: '設定', icon: Settings },
   ];
 
   const handleTabClick = (tabId: TabType) => {
@@ -40,8 +39,8 @@ export const Navigation: React.FC<NavigationProps> = ({
   };
 
   return (
-    <nav className="app-nav fixed bottom-0 left-0 right-0 z-40 bg-dark-900/95 backdrop-blur-xl border-t border-dark-800/80">
-      <div className="flex items-center justify-around h-16 max-w-lg mx-auto px-1">
+    <nav className="app-nav fixed bottom-0 left-0 right-0 z-40 bg-dark-900/95 backdrop-blur-md border-t border-dark-800">
+      <div className="flex items-center justify-around h-14 max-w-lg mx-auto px-1">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = currentTab === tab.id;
@@ -50,17 +49,20 @@ export const Navigation: React.FC<NavigationProps> = ({
             <button
               key={tab.id}
               onClick={() => handleTabClick(tab.id)}
-              className={`relative flex flex-col items-center justify-center flex-1 h-full transition-all duration-200 active:scale-95 ${
-                isActive ? `${tab.activeColor} font-bold` : 'text-slate-400 hover:text-slate-300'
+              className={`relative flex flex-col items-center justify-center flex-1 h-full transition-colors duration-150 active:opacity-75 ${
+                isActive ? 'text-white' : 'text-slate-500 hover:text-slate-300'
               }`}
             >
+              {isActive && (
+                <span className="absolute top-0 left-1/2 -translate-x-1/2 w-5 h-[2px] rounded-full bg-white" />
+              )}
               <div className="relative">
-                <Icon className={`w-[19px] h-[19px] transition-transform duration-200 ${isActive ? 'scale-110 stroke-[2.5px]' : 'stroke-[1.8px]'}`} />
+                <Icon className={`w-[19px] h-[19px] ${isActive ? 'stroke-[2.2px]' : 'stroke-[1.6px]'}`} />
                 {tab.badge && (
-                  <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-brand-neon rounded-full animate-pulse shadow-sm shadow-brand-neon" />
+                  <span className="absolute -top-0.5 -right-1 w-2 h-2 bg-brand-neon rounded-full" />
                 )}
               </div>
-              <span className="text-[10px] mt-1 tracking-tight font-medium whitespace-nowrap">
+              <span className={`text-[10px] mt-1 tracking-tight whitespace-nowrap ${isActive ? 'font-semibold' : 'font-normal'}`}>
                 {tab.label}
               </span>
             </button>

@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useRef } from 'react';
 import {
   X,
-  Sparkles,
+  ScanLine,
   Star,
   Copy,
   Keyboard,
@@ -1089,7 +1089,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-150">
       <div
-        className={`bg-dark-900 border border-dark-700 w-full max-w-md rounded-3xl p-4 sm:p-5 shadow-2xl flex flex-col ${
+        className={`bg-dark-900 border border-dark-700 w-full max-w-md rounded-2xl p-4 sm:p-5 shadow-2xl flex flex-col ${
           isEditing ? 'max-h-[90dvh]' : 'h-[84dvh] max-h-[760px]'
         }`}
       >
@@ -1103,7 +1103,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
               aria-label="食事区分"
               value={category}
               onChange={(e) => setCategory(e.target.value as MealCategory)}
-              className="bg-violet-500/20 border border-violet-500/40 text-violet-200 rounded-xl px-2.5 py-1 text-xs font-bold focus:outline-none focus:border-violet-400"
+              className="bg-dark-800 border border-dark-700 text-white rounded-lg px-2.5 py-1 text-xs font-semibold focus:outline-none focus:border-slate-400"
             >
               {(['breakfast', 'lunch', 'dinner', 'snack'] as MealCategory[]).map((cat) => (
                 <option key={cat} value={cat} className="bg-dark-900 text-white">
@@ -1127,25 +1127,25 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
 
         {/* 入力ルート切替タブ（新規追加時） */}
         {!isEditing && (
-          <div className="grid grid-cols-4 gap-1 bg-dark-950 p-1 rounded-2xl border border-dark-800 my-2.5 shrink-0">
+          <div className="grid grid-cols-4 gap-1 bg-dark-950 p-1 rounded-xl border border-dark-800 my-2.5 shrink-0">
             <button
               type="button"
               onClick={() => handleSwitchTab('ai')}
-              className={`py-1.5 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition-all ${
+              className={`py-1.5 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1 transition-colors ${
                 activeTab === 'ai'
-                  ? 'bg-violet-500/20 text-violet-300 border border-violet-500/40'
+                  ? 'bg-white text-dark-950 font-semibold'
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              <Sparkles className="w-3 h-3" />
+              <ScanLine className="w-3 h-3" />
               <span>AI推定</span>
             </button>
             <button
               type="button"
               onClick={() => handleSwitchTab('myfood')}
-              className={`py-1.5 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition-all ${
+              className={`py-1.5 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1 transition-colors ${
                 activeTab === 'myfood'
-                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                  ? 'bg-white text-dark-950 font-semibold'
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
@@ -1155,9 +1155,9 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
             <button
               type="button"
               onClick={() => handleSwitchTab('copy')}
-              className={`py-1.5 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition-all ${
+              className={`py-1.5 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1 transition-colors ${
                 activeTab === 'copy'
-                  ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
+                  ? 'bg-white text-dark-950 font-semibold'
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
@@ -1167,9 +1167,9 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
             <button
               type="button"
               onClick={() => handleSwitchTab('manual')}
-              className={`py-1.5 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition-all ${
+              className={`py-1.5 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1 transition-colors ${
                 activeTab === 'manual'
-                  ? 'bg-slate-700 text-white'
+                  ? 'bg-white text-dark-950 font-semibold'
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
@@ -1202,7 +1202,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                   value={aiText}
                   onChange={(e) => handleSharedQueryChange(e.target.value)}
                   placeholder="食べたものを入力（例: 鶏むね肉200g、白米150g、味噌汁）"
-                  className="w-full bg-dark-800 border border-dark-700 rounded-xl pl-3 pr-7 py-2 text-xs text-white focus:outline-none focus:border-violet-400 resize-none"
+                  className="w-full bg-dark-800 border border-dark-700 rounded-xl pl-3 pr-7 py-2 text-xs text-white focus:outline-none focus:border-slate-400 resize-none"
                 />
                 {aiText && (
                   <button
@@ -1245,7 +1245,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                     />
                   </div>
                 ) : (
-                  <label className="flex items-center justify-center gap-2 py-3 px-4 rounded-2xl border border-dashed border-violet-500/40 bg-violet-500/10 text-violet-300 text-xs font-bold cursor-pointer hover:bg-violet-500/15 active:scale-98 transition-all">
+                  <label className="flex items-center justify-center gap-2 py-3 px-4 rounded-xl border border-dashed border-dark-600 bg-dark-850 text-slate-300 text-xs font-medium cursor-pointer hover:bg-dark-800 hover:text-white active:scale-98 transition-colors">
                     <Camera className="w-4 h-4" />
                     <span>カメラで撮影 / 写真を選択</span>
                     <input
@@ -1262,7 +1262,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                 type="button"
                 disabled={aiLoading || (!aiText.trim() && !aiImageBase64)}
                 onClick={handleRunAiEstimate}
-                className="w-full py-3 rounded-2xl bg-violet-500 hover:bg-violet-400 disabled:opacity-40 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-violet-500/20 active:scale-98 transition-all"
+                className="w-full py-3 rounded-xl bg-white hover:bg-slate-200 disabled:opacity-40 text-dark-950 font-semibold text-xs flex items-center justify-center gap-2 active:scale-98 transition-colors"
               >
                 {aiLoading ? (
                   <>
@@ -1271,7 +1271,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                   </>
                 ) : (
                   <>
-                    <Sparkles className="w-4 h-4" />
+                    <ScanLine className="w-4 h-4" />
                     <span>PFC・カロリー・塩分を自動推定</span>
                   </>
                 )}
@@ -1287,7 +1287,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
               {aiResults.length > 0 && (
                 <div className="space-y-2.5 pt-2 border-t border-dark-800">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-violet-300">
+                    <span className="text-xs font-semibold text-white">
                       推定結果 ({aiResults.filter((r) => r.selected).length}/{aiResults.length}品目選択)
                     </span>
                     <label className="flex items-center gap-1.5 text-[10px] text-slate-300 cursor-pointer">
@@ -1295,7 +1295,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                         type="checkbox"
                         checked={aiSaveToMyFood}
                         onChange={(e) => setAiSaveToMyFood(e.target.checked)}
-                        className="rounded accent-violet-500"
+                        className="rounded accent-white"
                       />
                       <span>マイフードにも保存</span>
                     </label>
@@ -1305,9 +1305,9 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                     {aiResults.map((item, idx) => (
                       <div
                         key={idx}
-                        className={`p-3 rounded-2xl border transition-all space-y-2 ${
+                        className={`p-3 rounded-xl border transition-colors space-y-2 ${
                           item.selected
-                            ? 'bg-dark-850 border-violet-500/40'
+                            ? 'bg-dark-850 border-dark-600'
                             : 'bg-dark-950/60 border-dark-800 opacity-50'
                         }`}
                       >
@@ -1321,7 +1321,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                                 next[idx] = { ...next[idx], selected: e.target.checked };
                                 setAiResults(next);
                               }}
-                              className="accent-violet-500 shrink-0"
+                              className="accent-white shrink-0"
                             />
                             <input
                               type="text"
@@ -1331,10 +1331,10 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                                 next[idx] = { ...next[idx], name: e.target.value };
                                 setAiResults(next);
                               }}
-                              className="w-full bg-transparent text-xs font-bold text-white border-b border-transparent focus:border-violet-400 focus:outline-none"
+                              className="w-full bg-transparent text-xs font-semibold text-white border-b border-transparent focus:border-slate-400 focus:outline-none"
                             />
                           </label>
-                          <span className="text-xs font-mono font-black text-violet-300 shrink-0">
+                          <span className="text-xs font-mono font-semibold text-white shrink-0">
                             {Math.round(item.calories * item.multiplier)} kcal
                           </span>
                         </div>
@@ -1358,14 +1358,14 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                                 }}
                                 className={`px-1.5 py-0.5 rounded font-bold ${
                                   item.multiplier === m
-                                    ? 'bg-violet-500 text-white'
+                                    ? 'bg-white text-dark-950'
                                     : 'bg-dark-800 text-slate-400'
                                 }`}
                               >
                                 {m}x
                               </button>
                             ))}
-                            <div className="flex items-center bg-dark-800 border border-dark-700 rounded px-1 py-0.5 focus-within:border-violet-400">
+                            <div className="flex items-center bg-dark-800 border border-dark-700 rounded px-1 py-0.5 focus-within:border-slate-400">
                               <input
                                 type="text"
                                 inputMode="decimal"
@@ -1409,7 +1409,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                   <button
                     type="button"
                     onClick={handleConfirmAiItems}
-                    className="w-full py-3 rounded-2xl bg-brand-neon hover:bg-green-400 text-dark-950 font-black text-xs flex items-center justify-center gap-1.5 shadow-lg shadow-brand-neon/20 active:scale-98"
+                    className="w-full py-3 rounded-xl bg-white hover:bg-slate-200 text-dark-950 font-semibold text-xs flex items-center justify-center gap-1.5 active:scale-98"
                   >
                     <Check className="w-4 h-4 stroke-[3]" />
                     <span>選択した品目を記録に追加</span>
@@ -1611,7 +1611,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
 
                     {editingFoodMaster.isMealSet && editingFoodMaster.items.length > 0 ? (
                       <div className="space-y-2 pt-1">
-                        <div className="text-[10px] font-bold text-violet-300">
+                        <div className="text-[10px] font-bold text-slate-300">
                           セット構成品目（合計は自動再計算されます）
                         </div>
                         <div className="space-y-2 max-h-52 overflow-y-auto pr-0.5">
@@ -2233,7 +2233,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                         <button
                           type="button"
                           onClick={() => handleCommitWebResults(true)}
-                          className="flex-1 py-2.5 rounded-xl bg-brand-neon hover:bg-green-400 text-dark-950 text-xs font-black flex items-center justify-center gap-1 shadow-lg shadow-brand-neon/20 active:scale-98"
+                          className="flex-1 py-2.5 rounded-xl bg-white hover:bg-slate-200 text-dark-950 text-xs font-semibold flex items-center justify-center gap-1 active:scale-98"
                         >
                           <Check className="w-4 h-4 stroke-[3]" />
                           <span>{webSaveToDb ? '食事に記録 ＋ DB保存' : '食事に記録'}</span>
@@ -2491,7 +2491,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                         type="button"
                         disabled={bulkResults.filter((r) => r.selected).length === 0}
                         onClick={handleCommitBulkImport}
-                        className="w-full py-2.5 rounded-xl bg-brand-neon hover:bg-green-400 disabled:opacity-40 text-dark-950 text-xs font-black flex items-center justify-center gap-1.5 shadow-lg shadow-brand-neon/20 active:scale-98"
+                        className="w-full py-2.5 rounded-xl bg-white hover:bg-slate-200 disabled:opacity-40 text-dark-950 text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-98"
                       >
                         <Check className="w-4 h-4 stroke-[3]" />
                         <span>
@@ -2520,9 +2520,9 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                         setSelectedBrandFilter('all');
                         setVisibleFoodLimit(40);
                       }}
-                      className={`px-2 py-1 rounded-lg text-[10px] font-bold ${
+                      className={`px-2 py-1 rounded-lg text-[10px] font-medium ${
                         foodFilter === f.id
-                          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                          ? 'bg-white text-dark-950 font-semibold'
                           : 'bg-dark-850 text-slate-400 border border-dark-800'
                       }`}
                     >
@@ -2572,9 +2572,9 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                       <button
                         type="button"
                         onClick={() => handleSwitchTab('ai')}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-violet-500/20 text-violet-300 border border-violet-500/40 text-xs font-bold active:scale-95"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-dark-800 hover:bg-dark-750 text-slate-200 border border-dark-700 text-xs font-medium active:scale-95"
                       >
-                        <Sparkles className="w-3.5 h-3.5" />
+                        <ScanLine className="w-3.5 h-3.5" />
                         <span>AI推定へ</span>
                       </button>
                       <button
@@ -2616,7 +2616,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                           >
                             <div className="flex items-center gap-1.5">
                               {fm.isMealSet && (
-                                <span className="px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-300 text-[9px] font-bold shrink-0">
+                                <span className="px-1.5 py-0.5 rounded bg-dark-800 border border-dark-700 text-slate-300 text-[9px] font-medium shrink-0">
                                   セット
                                 </span>
                               )}
@@ -2817,7 +2817,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="例: 鶏むね肉 200g"
-                    className="w-full bg-dark-800 border border-dark-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-violet-400"
+                    className="w-full bg-dark-800 border border-dark-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-slate-400"
                   />
                 </div>
                 <div>
@@ -2839,7 +2839,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                       handleServingsInputChange(String(safe));
                     }}
                     placeholder="1"
-                    className="w-full bg-dark-800 border border-dark-700 rounded-xl px-3 py-2 text-xs text-white font-mono text-center focus:outline-none focus:border-violet-400"
+                    className="w-full bg-dark-800 border border-dark-700 rounded-xl px-3 py-2 text-xs text-white font-mono text-center focus:outline-none focus:border-slate-400"
                   />
                 </div>
               </div>
@@ -2913,7 +2913,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                   <button
                     type="button"
                     onClick={handleApplyEstimatedCalories}
-                    className="text-[10px] text-violet-300 hover:underline flex items-center gap-1"
+                    className="text-[10px] text-slate-300 hover:underline flex items-center gap-1"
                   >
                     <Calculator className="w-3 h-3" />
                     <span>PFCから自動試算 (4-9-4)</span>
@@ -2929,7 +2929,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                     setIsCaloriesManual(true);
                   }}
                   placeholder="PFC入力で自動計算（手修正も可）"
-                  className="w-full bg-dark-800 border border-dark-700 rounded-xl px-3 py-2 text-base font-mono font-black text-white text-center focus:outline-none focus:border-violet-400"
+                  className="w-full bg-dark-800 border border-dark-700 rounded-xl px-3 py-2 text-base font-mono font-black text-white text-center focus:outline-none focus:border-slate-400"
                 />
               </div>
 
@@ -2982,7 +2982,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                     : estimateCaloriesFromPfc(pNum, fNum, cNum);
                 const sNum = parseFloat(saltG) || 0;
                 return (
-                  <div className="p-2.5 rounded-xl bg-violet-500/15 border border-violet-500/30 text-[11px] font-mono text-violet-200 flex items-center justify-between">
+                  <div className="p-2.5 rounded-xl bg-dark-850 border border-dark-700 text-[11px] font-mono text-slate-200 flex items-center justify-between">
                     <span>数量 ×{servNum} 記録値:</span>
                     <span className="font-bold">
                       {Math.round(baseKcal * servNum)}kcal · P{round1(pNum * servNum)} F{round1(fNum * servNum)} C{round1(cNum * servNum)} 塩{round2(sNum * servNum)}g
@@ -2997,7 +2997,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
                   placeholder="メモ (任意: コンビニ商品名・分量補足など)"
-                  className="w-full bg-dark-800 border border-dark-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-violet-400"
+                  className="w-full bg-dark-800 border border-dark-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-slate-400"
                 />
               </div>
 
@@ -3051,7 +3051,7 @@ export const MealEntryModal: React.FC<MealEntryModalProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 py-3 rounded-2xl bg-violet-500 hover:bg-violet-400 text-white text-xs font-black shadow-lg shadow-violet-500/25 flex items-center justify-center gap-1"
+                  className="flex-1 py-3 rounded-xl bg-white hover:bg-slate-200 text-dark-950 text-xs font-semibold flex items-center justify-center gap-1"
                 >
                   <Check className="w-4 h-4 stroke-[2.5]" />
                   <span>{isEditing ? '更新する' : '記録を追加'}</span>

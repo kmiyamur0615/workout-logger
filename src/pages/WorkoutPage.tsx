@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Plus, Dumbbell, CheckCircle2, X, Sparkles, Check, Smartphone } from 'lucide-react';
+import { Plus, Dumbbell, CheckCircle2, X, List, Check, Smartphone } from 'lucide-react';
 import { WorkoutSession, WorkoutExercise, WorkoutSet, Exercise, BodyPart, EquipmentType, RoutineMenu, WeekdaySchedule, DayOfWeek } from '../types';
 import { ExerciseCard } from '../components/ExerciseCard';
 import { WorkoutModal } from '../components/WorkoutModal';
@@ -335,11 +335,11 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
             <button
               type="button"
               onClick={() => setIsMenuPickerOpen(true)}
-              className="py-2 px-2.5 rounded-xl bg-dark-800 hover:bg-dark-750 active:scale-95 text-slate-200 font-bold text-[11px] border border-dark-700 transition-all flex items-center gap-1"
+              className="py-1.5 px-2.5 rounded-lg bg-dark-850 hover:bg-dark-800 active:scale-95 text-slate-200 font-medium text-[11px] border border-dark-700 transition-colors flex items-center gap-1"
               title="メニューから種目を一括追加"
             >
-              <Sparkles className="w-3 h-3 text-brand-neon" />
-              <span>メニュー読込</span>
+              <List className="w-3 h-3 text-slate-400" />
+              <span>メニュー</span>
             </button>
           )}
 
@@ -348,16 +348,16 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
               type="button"
               onClick={handleRecordWorkout}
               disabled={isRecording || isSavedSuccess}
-              className={`py-2 px-3.5 rounded-xl font-black text-[11px] tracking-wide transition-all flex items-center gap-1.5 active:scale-95 shadow-md ${
+              className={`py-1.5 px-3 rounded-lg font-semibold text-[11px] transition-colors flex items-center gap-1 active:scale-95 ${
                 isSavedSuccess
-                  ? 'bg-green-500 text-dark-950 shadow-green-500/25'
-                  : 'bg-brand-neon hover:bg-green-400 text-dark-950 shadow-brand-neon/20'
+                  ? 'bg-brand-neon text-dark-950'
+                  : 'bg-white hover:bg-slate-200 text-dark-950'
               }`}
               title="筋トレを記録して保存"
             >
               {isSavedSuccess ? (
                 <>
-                  <Check className="w-3.5 h-3.5 stroke-[3]" />
+                  <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                   <span>記録完了</span>
                 </>
               ) : isRecording ? (
@@ -367,7 +367,7 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
                 </>
               ) : (
                 <>
-                  <Check className="w-3.5 h-3.5 stroke-[3]" />
+                  <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                   <span>記録する</span>
                 </>
               )}
@@ -378,29 +378,29 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
 
       {/* 種目追加ボタン（いつでもすぐ押せるよう上部・下部に配置） */}
       {session.exercises.length === 0 ? (
-        <div className="space-y-4 mb-6">
-          <div className="text-center py-8 px-4 bg-dark-850 border border-dark-800 rounded-3xl">
-            <Dumbbell className="w-10 h-10 text-brand-neon mx-auto mb-2 opacity-80" />
-            <h3 className="text-sm font-bold text-white">本日の種目を追加して記録</h3>
-            <p className="text-xs text-slate-400 mt-1 mb-4">
+        <div className="space-y-3.5 mb-6">
+          <div className="text-center py-7 px-4 bg-dark-850 border border-dark-800 rounded-2xl">
+            <Dumbbell className="w-8 h-8 text-slate-500 mx-auto mb-2 stroke-[1.6]" />
+            <h3 className="text-sm font-semibold text-white">本日の種目を追加して記録</h3>
+            <p className="text-xs text-slate-500 mt-1 mb-4">
               入力した重量・回数はすべて自動で履歴に保存されます
             </p>
             <button
               type="button"
               onClick={() => setIsAddExerciseOpen(true)}
-              className="w-full py-3.5 rounded-2xl bg-brand-neon hover:bg-green-400 active:scale-98 text-dark-950 font-black text-sm transition-all flex items-center justify-center gap-2 shadow-lg shadow-brand-neon/20"
+              className="w-full py-3 rounded-xl bg-white hover:bg-slate-200 active:scale-98 text-dark-950 font-semibold text-sm transition-colors flex items-center justify-center gap-2"
             >
-              <Plus className="w-4 h-4 stroke-[3]" />
+              <Plus className="w-4 h-4 stroke-[2.5]" />
               <span>種目を追加する</span>
             </button>
           </div>
 
           {/* ルーティンメニューから一括セット */}
           {routineMenus.length > 0 && onLoadMenu && (
-            <div className="bg-dark-850 border border-dark-800 rounded-3xl p-4">
-              <div className="flex items-center gap-1.5 mb-2.5 px-1">
-                <Sparkles className="w-3.5 h-3.5 text-brand-neon" />
-                <span className="text-xs font-bold text-slate-300">登録メニューから種目を一括セット</span>
+            <div className="bg-dark-850 border border-dark-800 rounded-2xl p-4">
+              <div className="flex items-center gap-1.5 mb-2.5 px-0.5">
+                <List className="w-3.5 h-3.5 text-slate-400" />
+                <span className="text-xs font-semibold text-slate-300">登録メニューから種目を一括セット</span>
               </div>
               <div className="grid grid-cols-1 gap-2">
                 {(() => {
@@ -413,27 +413,27 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
                         key={menu.id}
                         type="button"
                         onClick={() => onLoadMenu(menu.id)}
-                        className={`w-full text-left p-3 rounded-2xl border active:scale-98 transition-all flex items-center justify-between ${
+                        className={`w-full text-left p-3 rounded-xl border active:scale-98 transition-colors flex items-center justify-between ${
                           isTodayScheduled
-                            ? 'bg-brand-neon/10 border-brand-neon/50 hover:bg-brand-neon/15'
-                            : 'bg-dark-900 hover:bg-dark-800 border-dark-800 hover:border-brand-neon/30'
+                            ? 'bg-dark-800 border-slate-500/60 hover:bg-dark-750'
+                            : 'bg-dark-900 hover:bg-dark-800 border-dark-800'
                         }`}
                       >
                         <div>
-                          <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                          <div className="text-xs font-semibold text-white flex items-center gap-1.5">
                             <span>{menu.name}</span>
                             {isTodayScheduled && (
-                              <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-brand-neon text-dark-950 font-black">
+                              <span className="text-[9px] px-1.5 py-0.5 rounded bg-white text-dark-950 font-semibold">
                                 本日の予定
                               </span>
                             )}
                           </div>
-                          <div className="text-[10px] text-slate-400 mt-0.5">
+                          <div className="text-[10px] text-slate-500 mt-0.5">
                             {menu.targetParts} · {menu.exercises.length}種目
                           </div>
                         </div>
-                        <span className="text-[11px] font-bold text-brand-neon px-2.5 py-1 rounded-lg bg-brand-neon/10">
-                          セットする
+                        <span className="text-[11px] font-medium text-slate-300 px-2.5 py-1 rounded-lg bg-dark-800 border border-dark-700">
+                          セット
                         </span>
                       </button>
                     );
@@ -459,20 +459,19 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
           <button
             type="button"
             onClick={() => setIsAddExerciseOpen(true)}
-            className="w-full py-3.5 rounded-2xl bg-dark-800 hover:bg-dark-750 active:scale-98 text-slate-200 font-bold text-sm border border-dark-700/80 transition-all flex items-center justify-center gap-2 mb-4"
+            className="w-full py-3 rounded-xl bg-dark-850 hover:bg-dark-800 active:scale-98 text-slate-200 font-medium text-sm border border-dark-700 transition-colors flex items-center justify-center gap-2 mb-4"
           >
-            <Plus className="w-4 h-4 text-brand-neon" />
+            <Plus className="w-4 h-4 text-slate-400" />
             <span>種目を追加する</span>
           </button>
 
           {/* 筋トレ記録・保存カード (有酸素運動と同様の保存UX) */}
-          <div className="bg-dark-850 border border-dark-800 rounded-3xl p-4 space-y-3.5 mb-6 shadow-xl">
+          <div className="bg-dark-850 border border-dark-800 rounded-2xl p-4 space-y-3 mb-6">
             <div className="flex items-center justify-between">
-              <div className="text-xs font-bold text-white flex items-center gap-1.5">
-                <Dumbbell className="w-4 h-4 text-brand-neon" />
+              <div className="text-xs font-semibold text-white flex items-center gap-1.5">
                 <span>ワークアウトの記録</span>
               </div>
-              <div className="text-[11px] text-slate-400">
+              <div className="text-[11px] font-mono text-slate-500">
                 {session.exercises.length}種目 · {totalSetsCount}セット
               </div>
             </div>
@@ -484,12 +483,12 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 placeholder="メモ (任意: 体調、追い込み具合など)"
-                className="w-full bg-dark-900 border border-dark-750 rounded-2xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-brand-neon"
+                className="w-full bg-dark-900 border border-dark-700 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-slate-400"
               />
             </div>
 
             {/* Appleヘルスケア連携トグル */}
-            <div className="flex items-center justify-between px-3 py-2 bg-dark-900/70 rounded-2xl border border-dark-750">
+            <div className="flex items-center justify-between px-3 py-2 bg-dark-900 rounded-xl border border-dark-800">
               <div className="flex items-center gap-2">
                 <Smartphone className={`w-4 h-4 transition-colors ${syncToHealth ? 'text-brand-neon' : 'text-slate-500'}`} />
                 <span className="text-xs font-medium text-slate-300">Appleヘルスケアに連携</span>
@@ -515,10 +514,10 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
               type="button"
               onClick={handleRecordWorkout}
               disabled={isRecording || isSavedSuccess}
-              className={`w-full py-4 rounded-2xl font-black text-sm tracking-wide transition-all flex items-center justify-center gap-2 shadow-xl active:scale-98 ${
+              className={`w-full py-3.5 rounded-xl font-semibold text-sm transition-colors flex items-center justify-center gap-2 active:scale-98 ${
                 isSavedSuccess
-                  ? 'bg-green-500 text-dark-950 shadow-green-500/25'
-                  : 'bg-brand-neon hover:bg-green-400 text-dark-950 shadow-brand-neon/25'
+                  ? 'bg-brand-neon text-dark-950'
+                  : 'bg-white hover:bg-slate-200 text-dark-950'
               }`}
             >
               {isSavedSuccess ? (
@@ -545,12 +544,9 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
       {/* ルーティンメニュー読込モーダル */}
       {isMenuPickerOpen && onLoadMenu && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-          <div className="bg-dark-900 border border-dark-700 w-full max-w-sm rounded-3xl p-4 shadow-2xl space-y-3">
+          <div className="bg-dark-900 border border-dark-700 w-full max-w-sm rounded-2xl p-4 shadow-2xl space-y-3">
             <div className="flex items-center justify-between pb-2 border-b border-dark-800">
-              <div className="flex items-center gap-1.5">
-                <Sparkles className="w-4 h-4 text-brand-neon" />
-                <h3 className="font-bold text-white text-sm">メニューから種目を追加</h3>
-              </div>
+              <h3 className="font-semibold text-white text-sm">メニューから種目を追加</h3>
               <button
                 type="button"
                 onClick={() => setIsMenuPickerOpen(false)}
@@ -559,7 +555,7 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="space-y-2 max-h-72 overflow-y-auto">
+            <div className="space-y-1.5 max-h-72 overflow-y-auto">
               {routineMenus.map(menu => (
                 <button
                   key={menu.id}
@@ -568,15 +564,15 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
                     onLoadMenu(menu.id);
                     setIsMenuPickerOpen(false);
                   }}
-                  className="w-full text-left p-3 rounded-2xl bg-dark-800 hover:bg-dark-750 active:scale-98 transition-all flex items-center justify-between"
+                  className="w-full text-left p-3 rounded-xl bg-dark-850 hover:bg-dark-800 border border-dark-800 active:scale-98 transition-colors flex items-center justify-between"
                 >
                   <div>
-                    <div className="text-xs font-bold text-white">{menu.name}</div>
-                    <div className="text-[10px] text-slate-400 mt-0.5">
+                    <div className="text-xs font-semibold text-white">{menu.name}</div>
+                    <div className="text-[10px] text-slate-500 mt-0.5">
                       {menu.targetParts} ({menu.exercises.length}種目)
                     </div>
                   </div>
-                  <Plus className="w-4 h-4 text-brand-neon" />
+                  <Plus className="w-4 h-4 text-slate-400" />
                 </button>
               ))}
             </div>
@@ -587,9 +583,9 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
       {/* 種目追加モーダル */}
       {isAddExerciseOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-          <div className="bg-dark-900 border border-dark-700 w-full max-w-sm rounded-3xl p-4 shadow-2xl max-h-[85vh] flex flex-col">
+          <div className="bg-dark-900 border border-dark-700 w-full max-w-sm rounded-2xl p-4 shadow-2xl max-h-[85vh] flex flex-col">
             <div className="flex items-center justify-between pb-3 border-b border-dark-800 shrink-0">
-              <h3 className="font-bold text-white text-base">種目を選択</h3>
+              <h3 className="font-semibold text-white text-sm">種目を選択</h3>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -599,10 +595,10 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
                     }
                     setIsCreatingExercise(!isCreatingExercise);
                   }}
-                  className="text-xs text-brand-neon hover:underline flex items-center gap-1 font-bold px-2.5 py-1.5 rounded-lg bg-brand-neon/10 border border-brand-neon/30 shrink-0"
+                  className="text-xs text-slate-200 hover:text-white flex items-center gap-1 font-medium px-2.5 py-1 rounded-lg bg-dark-800 border border-dark-700 shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>新規種目を作成</span>
+                  <span>新規種目</span>
                 </button>
                 <button
                   type="button"
@@ -619,9 +615,9 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
 
             {/* 新規種目作成フォーム */}
             {isCreatingExercise && (
-              <div className="p-3.5 rounded-2xl bg-dark-850 border border-brand-neon/40 my-2.5 space-y-2.5 animate-in fade-in duration-150 shrink-0">
+              <div className="p-3.5 rounded-xl bg-dark-850 border border-dark-700 my-2.5 space-y-2.5 shrink-0">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-brand-neon">新しい筋トレ種目を登録</span>
+                  <span className="text-xs font-semibold text-white">新しい筋トレ種目を登録</span>
                   <button
                     type="button"
                     onClick={() => setIsCreatingExercise(false)}
@@ -632,7 +628,7 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-[10px] font-semibold text-slate-400 mb-1">
+                  <label className="block text-[10px] font-medium text-slate-400 mb-1">
                     種目名
                   </label>
                   <input
@@ -640,19 +636,19 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
                     value={newExName}
                     onChange={(e) => setNewExName(e.target.value)}
                     placeholder="例: ペックフライ、ブルガリアンスクワット"
-                    className="w-full bg-dark-800 border border-dark-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-neon"
+                    className="w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-slate-400"
                   />
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="block text-[10px] font-semibold text-slate-400 mb-1">
+                    <label className="block text-[10px] font-medium text-slate-400 mb-1">
                       対象部位
                     </label>
                     <select
                       value={newExBodyPart}
                       onChange={(e) => setNewExBodyPart(e.target.value)}
-                      className="w-full bg-dark-800 border border-dark-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-brand-neon"
+                      className="w-full bg-dark-900 border border-dark-700 rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:border-slate-400"
                     >
                       {bodyParts.map(bp => (
                         <option key={bp.id} value={bp.id}>{bp.name}</option>
@@ -661,13 +657,13 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-[10px] font-semibold text-slate-400 mb-1">
+                    <label className="block text-[10px] font-medium text-slate-400 mb-1">
                       器具タイプ
                     </label>
                     <select
                       value={newExEquipment}
                       onChange={(e) => setNewExEquipment(e.target.value as EquipmentType)}
-                      className="w-full bg-dark-800 border border-dark-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-brand-neon"
+                      className="w-full bg-dark-900 border border-dark-700 rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:border-slate-400"
                     >
                       {(Object.keys(EQUIPMENT_LABELS) as EquipmentType[]).map(eq => (
                         <option key={eq} value={eq}>{EQUIPMENT_LABELS[eq]}</option>
@@ -680,7 +676,7 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
                   type="button"
                   disabled={!newExName.trim()}
                   onClick={handleCreateAndSelectExercise}
-                  className="w-full py-2.5 rounded-xl bg-brand-neon disabled:opacity-40 text-dark-950 font-black text-xs active:scale-98 transition-all shadow-md shadow-brand-neon/20"
+                  className="w-full py-2.5 rounded-lg bg-white hover:bg-slate-200 disabled:opacity-40 text-dark-950 font-semibold text-xs active:scale-98 transition-colors"
                 >
                   作成してワークアウトに追加
                 </button>
@@ -688,14 +684,14 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
             )}
 
             {/* 部位フィルター (iOS Safariで縦に潰れないよう shrink-0 と flex-wrap を指定) */}
-            <div className="flex flex-wrap items-center gap-1.5 py-3 shrink-0 border-b border-dark-800/60">
+            <div className="flex flex-wrap items-center gap-1.5 py-3 shrink-0 border-b border-dark-800">
               <button
                 type="button"
                 onClick={() => setSelectedBodyPartFilter('all')}
-                className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold leading-snug whitespace-nowrap transition-all active:scale-95 ${
+                className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium leading-snug whitespace-nowrap transition-colors active:scale-95 ${
                   selectedBodyPartFilter === 'all'
-                    ? 'bg-brand-neon text-dark-950 shadow-sm shadow-brand-neon/20'
-                    : 'bg-dark-800 text-slate-300 border border-dark-700'
+                    ? 'bg-white text-dark-950 font-semibold'
+                    : 'bg-dark-850 text-slate-400 border border-dark-800'
                 }`}
               >
                 すべて
@@ -705,10 +701,10 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
                   key={bp.id}
                   type="button"
                   onClick={() => setSelectedBodyPartFilter(bp.id)}
-                  className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold leading-snug whitespace-nowrap transition-all active:scale-95 ${
+                  className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium leading-snug whitespace-nowrap transition-colors active:scale-95 ${
                     selectedBodyPartFilter === bp.id
-                      ? 'bg-brand-neon text-dark-950 shadow-sm shadow-brand-neon/20'
-                      : 'bg-dark-800 text-slate-300 border border-dark-700'
+                      ? 'bg-white text-dark-950 font-semibold'
+                      : 'bg-dark-850 text-slate-400 border border-dark-800'
                   }`}
                 >
                   {bp.name}
@@ -727,15 +723,15 @@ export const WorkoutPage: React.FC<WorkoutPageProps> = ({
                       key={ex.id}
                       type="button"
                       onClick={() => handleAddExerciseToSession(ex)}
-                      className="w-full text-left p-3 rounded-xl bg-dark-800 hover:bg-dark-750 active:scale-98 transition-all flex items-center justify-between"
+                      className="w-full text-left p-3 rounded-xl bg-dark-850 hover:bg-dark-800 border border-dark-800 active:scale-98 transition-colors flex items-center justify-between"
                     >
                       <div>
-                        <div className="text-xs font-bold text-white">{ex.name}</div>
-                        <div className="text-[10px] text-slate-400 mt-0.5">
+                        <div className="text-xs font-semibold text-white">{ex.name}</div>
+                        <div className="text-[10px] text-slate-500 mt-0.5">
                           {bpName} · {EQUIPMENT_LABELS[ex.equipment] || ex.equipment}
                         </div>
                       </div>
-                      <Plus className="w-4 h-4 text-brand-neon shrink-0 ml-2" />
+                      <Plus className="w-4 h-4 text-slate-400 shrink-0 ml-2" />
                     </button>
                   );
                 })}

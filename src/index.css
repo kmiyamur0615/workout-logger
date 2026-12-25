@@ -12,11 +12,19 @@
 
 body {
   margin: 0;
-  background-color: #111318;
-  color: #f1f5f9;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  background-color: #0b0b0d;
+  color: #f4f4f5;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
+}
+
+.font-mono,
+input[inputmode="decimal"],
+input[inputmode="numeric"],
+input[type="number"] {
+  font-variant-numeric: tabular-nums;
 }
 
 /* スクロールバーの非表示（モバイル向け） */
@@ -52,14 +60,14 @@ html.is-standalone {
 .app-header {
   padding-top: var(--header-pt) !important;
   padding-bottom: 0.65rem !important;
-  background-color: #111318 !important;
+  background-color: #0b0b0d !important;
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
 
 .sub-header-sticky {
   top: var(--header-height) !important;
-  background-color: #111318 !important;
+  background-color: #0b0b0d !important;
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }

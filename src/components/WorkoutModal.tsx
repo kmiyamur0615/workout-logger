@@ -37,7 +37,7 @@ export const WorkoutModal: React.FC<WorkoutModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="bg-dark-900 border border-dark-700 w-full max-w-sm rounded-3xl p-5 shadow-2xl relative">
+      <div className="bg-dark-900 border border-dark-700 w-full max-w-sm rounded-2xl p-5 shadow-2xl relative">
         <button
           onClick={onClose}
           className="absolute top-4 right-4 p-1.5 rounded-full text-slate-400 hover:text-white bg-dark-800"
@@ -45,19 +45,19 @@ export const WorkoutModal: React.FC<WorkoutModalProps> = ({
           <X className="w-4 h-4" />
         </button>
 
-        <div className="text-center pt-2 pb-4">
-          <div className="w-14 h-14 rounded-2xl bg-brand-neon/20 border border-brand-accent/50 mx-auto flex items-center justify-center mb-3">
-            <CheckCircle2 className="w-8 h-8 text-brand-neon" />
+        <div className="text-center pt-1 pb-4">
+          <div className="w-11 h-11 rounded-xl bg-dark-850 border border-dark-700 mx-auto flex items-center justify-center mb-3">
+            <CheckCircle2 className="w-5 h-5 text-brand-neon" />
           </div>
-          <h2 className="text-lg font-bold text-white tracking-tight">ヘルスケア・シート連携</h2>
+          <h2 className="text-base font-semibold text-white tracking-tight">ヘルスケア・シート連携</h2>
           <p className="text-xs text-slate-400 mt-1">
-            アプリ内への記録は<span className="text-brand-neon font-bold">自動保存済み</span>です。<br />
+            アプリ内への記録は<span className="text-slate-200 font-medium">自動保存済み</span>です。<br />
             AppleヘルスケアやGoogleスプレッドシートへ送信します。
           </p>
         </div>
 
         {/* 実施サマリー */}
-        <div className="grid grid-cols-2 gap-2 bg-dark-850 p-3 rounded-2xl border border-dark-800 mb-4 text-center">
+        <div className="grid grid-cols-2 gap-2 bg-dark-850 p-3 rounded-xl border border-dark-800 mb-4 text-center">
           <div>
             <div className="text-[10px] text-slate-400 font-medium">本日の種目数</div>
             <div className="text-base font-bold text-white font-mono mt-0.5">
@@ -114,9 +114,9 @@ export const WorkoutModal: React.FC<WorkoutModalProps> = ({
             type="button"
             disabled={isSyncing}
             onClick={handleFinish}
-            className="w-full py-3.5 px-4 rounded-xl bg-brand-neon hover:bg-green-400 active:scale-98 text-dark-950 font-black text-sm tracking-wide transition-all flex items-center justify-center gap-2 shadow-lg shadow-brand-neon/20"
+            className="w-full py-3 px-4 rounded-xl bg-white hover:bg-slate-200 active:scale-98 text-dark-950 font-semibold text-sm transition-colors flex items-center justify-center gap-2"
           >
-            <CheckCircle2 className="w-4 h-4 stroke-[2.5]" />
+            <CheckCircle2 className="w-4 h-4 stroke-[2]" />
             <span>{isSyncing ? '送信中...' : syncExternal ? '外部連携を実行する' : 'メモを保存して閉じる'}</span>
           </button>
         </div>

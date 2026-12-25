@@ -48,12 +48,12 @@ export const PreviousLogsFloat: React.FC<PreviousLogsFloatProps> = ({
       <button
         type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium transition-all active:scale-95 ${
+        className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors active:scale-95 ${
           isOpen
-            ? 'bg-brand-neon text-dark-950 font-semibold'
+            ? 'bg-white text-dark-950 font-semibold'
             : previousLog
-            ? 'bg-dark-800 text-brand-neon border border-brand-accent/30 hover:bg-dark-700'
-            : 'bg-dark-800/60 text-slate-400'
+            ? 'bg-dark-800 text-slate-200 border border-dark-700 hover:bg-dark-750'
+            : 'bg-dark-800/60 text-slate-500'
         }`}
         title="過去のMax値・前回の記録を表示"
       >
@@ -63,7 +63,7 @@ export const PreviousLogsFloat: React.FC<PreviousLogsFloatProps> = ({
 
       {/* フロート表示（ポップオーバー） */}
       {isOpen && (
-        <div className="absolute right-0 top-full mt-2 z-50 w-72 bg-dark-850/95 backdrop-blur-xl border border-brand-accent/40 rounded-2xl p-3.5 shadow-2xl animate-in fade-in zoom-in-95 duration-150 space-y-3">
+        <div className="absolute right-0 top-full mt-2 z-50 w-72 bg-dark-850 border border-dark-700 rounded-xl p-3.5 shadow-2xl space-y-3">
           <div className="flex items-center justify-between pb-2 border-b border-dark-700">
             <div className="text-xs font-bold text-white truncate max-w-[210px]">
               {exerciseName}
@@ -80,8 +80,8 @@ export const PreviousLogsFloat: React.FC<PreviousLogsFloatProps> = ({
             <>
               {/* 過去のMax値（自己ベスト）セクション */}
               {(max1RM || maxWeight) && (
-                <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-1.5">
-                  <div className="flex items-center gap-1 text-[10px] font-bold text-amber-400">
+                <div className="p-2.5 rounded-lg bg-dark-800 border border-dark-700 space-y-1.5">
+                  <div className="flex items-center gap-1 text-[10px] font-semibold text-amber-400">
                     <Trophy className="w-3 h-3" />
                     <span>過去のMax記録 (自己ベスト)</span>
                   </div>

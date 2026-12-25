@@ -166,22 +166,21 @@ export const CardioPage: React.FC<CardioPageProps> = ({
   };
 
   return (
-    <div className="pb-28 px-4 pt-3 max-w-lg mx-auto space-y-4 animate-in fade-in duration-150">
+    <div className="pb-28 px-4 pt-3 max-w-lg mx-auto space-y-3.5">
       {/* ヘッダー */}
-      <div className="flex items-center gap-2 px-1">
-        <Activity className="w-5 h-5 text-amber-400" />
-        <h2 className="text-base font-bold text-white tracking-tight">有酸素運動の記録</h2>
+      <div className="flex items-center gap-2 px-0.5">
+        <h2 className="text-[15px] font-semibold text-white tracking-tight">有酸素運動の記録</h2>
       </div>
 
       {/* 記録カード */}
-      <div className="bg-dark-850 border border-dark-800 rounded-3xl p-5 shadow-xl space-y-4">
+      <div className="bg-dark-850 border border-dark-800 rounded-2xl p-4 space-y-4">
         {/* 種別選択 */}
         <div>
           <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-2">
-              <label className="text-xs font-semibold text-slate-300">運動種別</label>
+              <label className="text-xs font-medium text-slate-400">運動種別</label>
               {!currentType && (
-                <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30 font-bold">
+                <span className="text-[10px] px-2 py-0.5 rounded-md bg-dark-800 text-slate-300 border border-dark-700 font-medium">
                   選択してください
                 </span>
               )}
@@ -189,7 +188,7 @@ export const CardioPage: React.FC<CardioPageProps> = ({
             <button
               type="button"
               onClick={() => setIsAddingType(!isAddingType)}
-              className="text-[11px] text-amber-400 hover:underline flex items-center gap-1 font-medium"
+              className="text-[11px] text-slate-300 hover:text-white flex items-center gap-1 font-medium"
             >
               <Plus className="w-3 h-3" />
               <span>種別を追加</span>
@@ -198,14 +197,14 @@ export const CardioPage: React.FC<CardioPageProps> = ({
 
           {/* 新規種別追加フォーム */}
           {isAddingType && (
-            <div className="p-3 rounded-2xl bg-dark-800 border border-dark-700 mb-3 space-y-2">
-              <div className="text-[11px] font-bold text-white">新しい有酸素種別を追加</div>
+            <div className="p-3 rounded-xl bg-dark-800 border border-dark-700 mb-3 space-y-2">
+              <div className="text-[11px] font-semibold text-white">新しい有酸素種別を追加</div>
               <input
                 type="text"
                 value={newTypeName}
                 onChange={(e) => setNewTypeName(e.target.value)}
                 placeholder="例: 水泳、ステアマスター"
-                className="w-full bg-dark-850 border border-dark-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
+                className="w-full bg-dark-900 border border-dark-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-slate-400"
               />
               <div className="flex items-center gap-2">
                 <span className="text-[11px] text-slate-400">METs基準値:</span>
@@ -219,7 +218,7 @@ export const CardioPage: React.FC<CardioPageProps> = ({
                 <button
                   type="button"
                   onClick={handleAddNewType}
-                  className="ml-auto px-4 py-1.5 bg-amber-500 text-dark-950 font-bold text-xs rounded-xl active:scale-95 shadow-sm"
+                  className="ml-auto px-4 py-1.5 bg-white hover:bg-slate-200 text-dark-950 font-semibold text-xs rounded-lg active:scale-95"
                 >
                   追加
                 </button>
@@ -235,39 +234,21 @@ export const CardioPage: React.FC<CardioPageProps> = ({
               const isWalk = type.id === 'cardio-walk' || type.name.includes('ウォーキング') || type.name.includes('歩');
 
               const cardStyle = isSelected
-                ? isRun
-                  ? 'border-2 border-orange-400 bg-orange-500/20 text-white shadow-lg shadow-orange-500/20'
-                  : isCycle
-                  ? 'border-2 border-cyan-400 bg-cyan-500/20 text-white shadow-lg shadow-cyan-500/20'
-                  : isWalk
-                  ? 'border-2 border-emerald-400 bg-emerald-500/20 text-white shadow-lg shadow-emerald-500/20'
-                  : 'border-2 border-amber-400 bg-amber-500/20 text-white shadow-lg shadow-amber-500/20'
-                : 'border border-dark-700 bg-dark-800 text-slate-300 hover:bg-dark-750';
+                ? 'border border-white bg-dark-800 text-white'
+                : 'border border-dark-800 bg-dark-850 text-slate-400 hover:bg-dark-800 hover:text-slate-200';
 
               const badgeStyle = isSelected
-                ? isRun
-                  ? 'bg-orange-400 text-dark-950 shadow-sm'
-                  : isCycle
-                  ? 'bg-cyan-400 text-dark-950 shadow-sm'
-                  : isWalk
-                  ? 'bg-emerald-400 text-dark-950 shadow-sm'
-                  : 'bg-amber-400 text-dark-950 shadow-sm'
-                : isRun
-                ? 'bg-orange-500/20 text-orange-400'
-                : isCycle
-                ? 'bg-cyan-500/20 text-cyan-400'
-                : isWalk
-                ? 'bg-emerald-500/20 text-emerald-400'
-                : 'bg-amber-500/20 text-amber-400';
+                ? 'bg-white text-dark-950'
+                : 'bg-dark-800 text-slate-400';
 
               return (
                 <button
                   key={type.id}
                   type="button"
                   onClick={() => setSelectedTypeId(type.id)}
-                  className={`flex flex-col items-center justify-center gap-1.5 py-3 px-2 rounded-2xl text-xs font-bold transition-all text-center active:scale-95 ${cardStyle}`}
+                  className={`flex flex-col items-center justify-center gap-1.5 py-3 px-2 rounded-xl text-xs font-medium transition-colors text-center active:scale-95 ${cardStyle}`}
                 >
-                  <div className={`w-10 h-10 rounded-full flex items-center justify-center transition-all ${badgeStyle}`}>
+                  <div className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors ${badgeStyle}`}>
                     {isRun ? (
                       <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                         <circle cx="15" cy="4" r="2" />
@@ -315,12 +296,12 @@ export const CardioPage: React.FC<CardioPageProps> = ({
               value={duration}
               onChange={handleDurationChange}
               placeholder="0"
-              className="w-full bg-dark-800 border border-dark-700 rounded-2xl px-3.5 py-3 text-lg font-mono font-bold text-white focus:outline-none focus:border-amber-400 text-center"
+              className="w-full bg-dark-900 border border-dark-700 rounded-xl px-3.5 py-3 text-lg font-mono font-semibold text-white focus:outline-none focus:border-slate-400 text-center"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1">
+            <label className="block text-xs font-medium text-slate-400 mb-1">
               距離 (km)
             </label>
             <input
@@ -329,18 +310,18 @@ export const CardioPage: React.FC<CardioPageProps> = ({
               value={distance}
               onChange={handleDistanceChange}
               placeholder="0.0"
-              className="w-full bg-dark-800 border border-dark-700 rounded-2xl px-3.5 py-3 text-lg font-mono font-bold text-white focus:outline-none focus:border-amber-400 text-center"
+              className="w-full bg-dark-900 border border-dark-700 rounded-xl px-3.5 py-3 text-lg font-mono font-semibold text-white focus:outline-none focus:border-slate-400 text-center"
             />
           </div>
         </div>
 
         {/* 終了日時 */}
         <div className="min-w-0">
-          <label className="block text-xs font-semibold text-slate-300 mb-1 flex items-center gap-1">
-            <Calendar className="w-3.5 h-3.5 text-slate-400" />
+          <label className="block text-xs font-medium text-slate-400 mb-1 flex items-center gap-1">
+            <Calendar className="w-3.5 h-3.5 text-slate-500" />
             <span>終了日時</span>
           </label>
-          <div className="w-full overflow-hidden bg-dark-800 border border-dark-700 rounded-2xl focus-within:border-amber-400">
+          <div className="w-full overflow-hidden bg-dark-900 border border-dark-700 rounded-xl focus-within:border-slate-400">
             <input
               type="datetime-local"
               value={endedAt}
@@ -351,14 +332,14 @@ export const CardioPage: React.FC<CardioPageProps> = ({
         </div>
 
         {/* カロリー自動計算カード */}
-        <div className="bg-gradient-to-br from-amber-500/20 to-orange-500/10 border border-amber-500/30 rounded-2xl p-4 flex items-center justify-between shadow-inner">
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-xl bg-amber-500/20 flex items-center justify-center">
-              <Flame className="w-6 h-6 text-amber-400 animate-pulse" />
+        <div className="bg-dark-900 border border-dark-800 rounded-xl p-4 flex items-center justify-between">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-lg bg-dark-800 border border-dark-700 flex items-center justify-center shrink-0">
+              <Flame className="w-4 h-4 text-slate-300" />
             </div>
-            <div>
-              <div className="text-xs font-bold text-amber-300">推定消費カロリー (アクティブ)</div>
-              <div className="text-[10px] text-slate-400">
+            <div className="min-w-0">
+              <div className="text-xs font-medium text-slate-200">推定消費カロリー (アクティブ)</div>
+              <div className="text-[10px] text-slate-500 mt-0.5">
                 {calcDetails && durationNum > 0 ? (
                   calcDetails.usedDynamicSpeed && calcDetails.speedKmH !== null ? (
                     `体重 ${effectiveWeightKg}kg · 時速 ${calcDetails.speedKmH.toFixed(1)}km/h (${calcDetails.effectiveMets.toFixed(1)} METs)`
@@ -373,9 +354,9 @@ export const CardioPage: React.FC<CardioPageProps> = ({
               </div>
             </div>
           </div>
-          <div className="text-right">
-            <div className="text-2xl font-mono font-black text-amber-400">
-              {calculatedCalories} <span className="text-xs font-normal text-amber-300">kcal</span>
+          <div className="text-right shrink-0 pl-2">
+            <div className="text-2xl font-mono font-semibold text-white">
+              {calculatedCalories} <span className="text-xs font-normal text-slate-400">kcal</span>
             </div>
           </div>
         </div>
@@ -387,23 +368,23 @@ export const CardioPage: React.FC<CardioPageProps> = ({
             value={note}
             onChange={(e) => setNote(e.target.value)}
             placeholder="メモ (任意: トレッドミル傾斜2%、心拍140等)"
-            className="w-full bg-dark-800 border border-dark-700 rounded-2xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-amber-400"
+            className="w-full bg-dark-900 border border-dark-700 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-slate-400"
           />
         </div>
 
         {/* 保存アクション */}
-        <div className="space-y-3 pt-2">
+        <div className="space-y-3 pt-1">
           {/* Appleヘルスケア連携トグル */}
-          <div className="flex items-center justify-between px-2 py-1 bg-dark-900/60 rounded-xl border border-dark-800">
+          <div className="flex items-center justify-between px-3 py-2 bg-dark-900 rounded-xl border border-dark-800">
             <div className="flex items-center gap-2">
-              <Smartphone className={`w-4 h-4 transition-colors ${syncToHealth ? 'text-amber-400' : 'text-slate-500'}`} />
+              <Smartphone className={`w-4 h-4 transition-colors ${syncToHealth ? 'text-brand-neon' : 'text-slate-500'}`} />
               <span className="text-xs font-medium text-slate-300">Appleヘルスケアに連携</span>
             </div>
             <button
               type="button"
               onClick={() => setSyncToHealth(!syncToHealth)}
               className={`w-11 h-6 rounded-full transition-colors relative flex items-center p-0.5 active:scale-95 ${
-                syncToHealth ? 'bg-amber-500' : 'bg-dark-750'
+                syncToHealth ? 'bg-brand-neon' : 'bg-dark-750'
               }`}
               aria-label="Appleヘルスケア連携の切り替え"
             >
@@ -420,10 +401,10 @@ export const CardioPage: React.FC<CardioPageProps> = ({
             type="button"
             onClick={() => handleSave(syncToHealth)}
             disabled={isSaving || isSavedSuccess}
-            className={`w-full py-3.5 rounded-2xl font-bold text-sm tracking-wide transition-all flex items-center justify-center gap-2 shadow-xl active:scale-98 ${
+            className={`w-full py-3.5 rounded-xl font-semibold text-sm transition-colors flex items-center justify-center gap-2 active:scale-98 ${
               isSavedSuccess
-                ? 'bg-green-500 text-dark-950 shadow-green-500/25'
-                : 'bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-dark-950 shadow-amber-500/25'
+                ? 'bg-brand-neon text-dark-950'
+                : 'bg-white hover:bg-slate-200 disabled:opacity-60 text-dark-950'
             }`}
           >
             {isSaving ? (

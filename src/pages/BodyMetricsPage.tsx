@@ -13,7 +13,7 @@ import {
   Eye,
   Check,
   Copy,
-  Sparkles,
+  Info,
 } from 'lucide-react';
 import { BodyMetricLog, UserProfile } from '../types';
 
@@ -62,34 +62,34 @@ const METRIC_META: Record<
     label: '体重',
     shortLabel: '体重',
     unit: 'kg',
-    colorHex: '#22d3ee', // cyan-400
-    strokeClass: 'stroke-cyan-400',
-    textClass: 'text-cyan-400',
-    bgBadgeClass: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30',
-    borderActiveClass: 'border-cyan-400 bg-cyan-500/10',
-    cardGlowClass: 'shadow-cyan-500/15',
+    colorHex: '#60a5fa',
+    strokeClass: 'stroke-blue-400',
+    textClass: 'text-blue-400',
+    bgBadgeClass: 'bg-blue-500/10 text-blue-300 border-blue-500/25',
+    borderActiveClass: 'border-slate-500 bg-dark-800',
+    cardGlowClass: '',
   },
   muscleMassKg: {
     label: '筋肉量 (除脂肪体重)',
     shortLabel: '筋肉量',
     unit: 'kg',
-    colorHex: '#4ade80', // brand-neon / green-400
+    colorHex: '#34d399',
     strokeClass: 'stroke-brand-neon',
     textClass: 'text-brand-neon',
-    bgBadgeClass: 'bg-brand-neon/15 text-brand-neon border-brand-neon/30',
-    borderActiveClass: 'border-brand-neon bg-brand-neon/10',
-    cardGlowClass: 'shadow-brand-neon/15',
+    bgBadgeClass: 'bg-brand-neon/10 text-brand-neon border-brand-neon/25',
+    borderActiveClass: 'border-slate-500 bg-dark-800',
+    cardGlowClass: '',
   },
   bodyFatPct: {
     label: '体脂肪率',
     shortLabel: '体脂肪率',
     unit: '%',
-    colorHex: '#fbbf24', // amber-400
+    colorHex: '#f59e0b',
     strokeClass: 'stroke-amber-400',
     textClass: 'text-amber-400',
-    bgBadgeClass: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
-    borderActiveClass: 'border-amber-400 bg-amber-500/10',
-    cardGlowClass: 'shadow-amber-500/15',
+    bgBadgeClass: 'bg-amber-500/10 text-amber-300 border-amber-500/25',
+    borderActiveClass: 'border-slate-500 bg-dark-800',
+    cardGlowClass: '',
   },
 };
 
@@ -577,7 +577,7 @@ const SingleMetricChart: React.FC<SingleMetricChartProps> = ({
                   y1={y}
                   x2={width - padRight}
                   y2={y}
-                  stroke="#1e293b"
+                  stroke="#24242b"
                   strokeDasharray={isEdge ? undefined : '3 3'}
                   strokeWidth="1"
                 />
@@ -660,7 +660,7 @@ const SingleMetricChart: React.FC<SingleMetricChartProps> = ({
                   cx={c.x}
                   cy={c.y}
                   r={isSelected ? '4' : points.length > 20 ? '2.2' : '3'}
-                  fill={isSelected ? '#0f172a' : meta.colorHex}
+                  fill={isSelected ? '#0b0b0d' : meta.colorHex}
                   stroke={meta.colorHex}
                   strokeWidth={isSelected ? '2.5' : '1.5'}
                 />
@@ -953,17 +953,17 @@ export const BodyMetricsPage: React.FC<BodyMetricsPageProps> = ({
           <button
             type="button"
             onClick={() => setIsGuideOpen(true)}
-            className="p-2 rounded-xl bg-dark-850 hover:bg-dark-800 text-slate-300 border border-dark-750 active:scale-95 transition-all"
+            className="p-2 rounded-lg bg-dark-850 hover:bg-dark-800 text-slate-400 hover:text-white border border-dark-700 active:scale-95 transition-colors"
             title="iOSショートカット設定手順"
           >
-            <HelpCircle className="w-4 h-4 text-cyan-400" />
+            <HelpCircle className="w-4 h-4" />
           </button>
           <button
             type="button"
             onClick={handleFetchFromHealth}
-            className="py-2 px-3 rounded-xl bg-cyan-400 hover:bg-cyan-300 active:scale-95 text-dark-950 font-black text-xs transition-all flex items-center gap-1.5 shadow-lg shadow-cyan-500/20"
+            className="py-1.5 px-3 rounded-lg bg-white hover:bg-slate-200 active:scale-95 text-dark-950 font-semibold text-xs transition-colors flex items-center gap-1.5"
           >
-            <ArrowDownToLine className="w-3.5 h-3.5 stroke-[2.5]" />
+            <ArrowDownToLine className="w-3.5 h-3.5 stroke-[2.2]" />
             <span>ヘルスケアから取得</span>
           </button>
         </div>
@@ -971,12 +971,12 @@ export const BodyMetricsPage: React.FC<BodyMetricsPageProps> = ({
 
       {/* デモ表示切り替えバナー（データが0〜1件のとき、またはデモ表示中のとき） */}
       {(bodyMetrics.length < 2 || isDemoMode) && (
-        <div className="bg-dark-850/90 border border-cyan-500/30 rounded-2xl p-3 flex items-center justify-between gap-2">
+        <div className="bg-dark-850 border border-dark-800 rounded-xl p-3 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <Sparkles className="w-4 h-4 text-cyan-400 shrink-0" />
+            <Info className="w-4 h-4 text-slate-400 shrink-0" />
             <div className="text-[11px] text-slate-300 leading-snug">
               {isDemoMode ? (
-                <span className="text-cyan-300 font-bold">
+                <span className="text-white font-medium">
                   サンプル推移プレビュー中（保存データには影響しません）
                 </span>
               ) : (
@@ -992,10 +992,10 @@ export const BodyMetricsPage: React.FC<BodyMetricsPageProps> = ({
               setIsDemoMode(!isDemoMode);
               setSelectedBucketKey(null);
             }}
-            className={`shrink-0 px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition-all flex items-center gap-1 active:scale-95 ${
+            className={`shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-medium transition-colors flex items-center gap-1 active:scale-95 ${
               isDemoMode
-                ? 'bg-cyan-400 text-dark-950'
-                : 'bg-dark-800 text-cyan-300 border border-cyan-500/40'
+                ? 'bg-white text-dark-950 font-semibold'
+                : 'bg-dark-800 text-slate-200 border border-dark-700'
             }`}
           >
             <Eye className="w-3 h-3" />
@@ -1005,7 +1005,7 @@ export const BodyMetricsPage: React.FC<BodyMetricsPageProps> = ({
       )}
 
       {/* 3項目サマリーカード (タップでグラフ切り替え) */}
-      <div className="grid grid-cols-3 gap-2.5">
+      <div className="grid grid-cols-3 gap-2">
         {(['weightKg', 'muscleMassKg', 'bodyFatPct'] as MetricKey[]).map((key) => {
           const meta = METRIC_META[key];
           const stat = latestSummary[key];
@@ -1019,14 +1019,14 @@ export const BodyMetricsPage: React.FC<BodyMetricsPageProps> = ({
                 setShowAllThreeCharts(false);
                 setSelectedMetric(key);
               }}
-              className={`text-left p-3 rounded-2xl border transition-all active:scale-98 ${
+              className={`text-left p-3 rounded-xl border transition-colors active:scale-98 ${
                 isSelected
-                  ? `${meta.borderActiveClass} shadow-lg ${meta.cardGlowClass}`
+                  ? `${meta.borderActiveClass}`
                   : 'bg-dark-850 border-dark-800 hover:border-dark-700'
               }`}
             >
               <div className="flex items-center justify-between mb-1">
-                <span className={`text-[11px] font-bold ${isSelected ? meta.textClass : 'text-slate-300'}`}>
+                <span className={`text-[11px] font-medium ${isSelected ? meta.textClass : 'text-slate-400'}`}>
                   {meta.shortLabel}
                 </span>
                 {stat.label && (
@@ -1035,10 +1035,10 @@ export const BodyMetricsPage: React.FC<BodyMetricsPageProps> = ({
               </div>
 
               <div className="flex items-baseline gap-0.5">
-                <span className="text-lg font-black text-white font-mono tracking-tight">
+                <span className="text-lg font-semibold text-white font-mono tracking-tight">
                   {stat.current !== undefined ? stat.current.toFixed(1) : '--'}
                 </span>
-                <span className="text-[10px] text-slate-400 font-semibold">{meta.unit}</span>
+                <span className="text-[10px] text-slate-500">{meta.unit}</span>
               </div>
 
               <div className="mt-1 flex items-center gap-1 text-[10px] font-mono">
@@ -1049,15 +1049,15 @@ export const BodyMetricsPage: React.FC<BodyMetricsPageProps> = ({
                     ) : stat.diff < 0 ? (
                       <TrendingDown className="w-3 h-3 text-emerald-400 shrink-0" />
                     ) : (
-                      <Minus className="w-3 h-3 text-slate-400 shrink-0" />
+                      <Minus className="w-3 h-3 text-slate-500 shrink-0" />
                     )}
                     <span
                       className={
                         stat.diff > 0
-                          ? 'text-rose-400 font-bold'
+                          ? 'text-rose-400 font-medium'
                           : stat.diff < 0
-                          ? 'text-emerald-400 font-bold'
-                          : 'text-slate-400'
+                          ? 'text-emerald-400 font-medium'
+                          : 'text-slate-500'
                       }
                     >
                       {stat.diff > 0 ? `+${stat.diff.toFixed(1)}` : stat.diff.toFixed(1)}
@@ -1073,7 +1073,7 @@ export const BodyMetricsPage: React.FC<BodyMetricsPageProps> = ({
       </div>
 
       {/* グラフカード（集計単位タブ ＆ 期間セレクター ＆ グラフ描画） */}
-      <div className="bg-dark-850 border border-dark-800 rounded-3xl p-4 shadow-xl space-y-3.5">
+      <div className="bg-dark-850 border border-dark-800 rounded-2xl p-4 space-y-3.5">
         {/* 1. 集計単位切り替え (日別 / 週平均 / 月平均) + 3項目同時表示トグル */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex bg-dark-900 p-1 rounded-2xl border border-dark-800 flex-1">
@@ -1090,9 +1090,9 @@ export const BodyMetricsPage: React.FC<BodyMetricsPageProps> = ({
                   key={tab.id}
                   type="button"
                   onClick={() => handleAggregationChange(tab.id)}
-                  className={`flex-1 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                  className={`flex-1 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                     active
-                      ? 'bg-cyan-400 text-dark-950 shadow-sm'
+                      ? 'bg-white text-dark-950 font-semibold'
                       : 'text-slate-400 hover:text-white'
                   }`}
                 >
@@ -1105,9 +1105,9 @@ export const BodyMetricsPage: React.FC<BodyMetricsPageProps> = ({
           <button
             type="button"
             onClick={() => setShowAllThreeCharts(!showAllThreeCharts)}
-            className={`px-3 py-2 rounded-2xl text-[11px] font-bold border transition-all flex items-center gap-1 shrink-0 active:scale-95 ${
+            className={`px-3 py-2 rounded-xl text-[11px] font-medium border transition-colors flex items-center gap-1 shrink-0 active:scale-95 ${
               showAllThreeCharts
-                ? 'bg-cyan-500/20 border-cyan-400 text-cyan-300'
+                ? 'bg-white text-dark-950 border-white font-semibold'
                 : 'bg-dark-900 border-dark-800 text-slate-400 hover:text-white'
             }`}
             title="3項目すべてを同時に縦並びで表示"
@@ -1243,7 +1243,7 @@ export const BodyMetricsPage: React.FC<BodyMetricsPageProps> = ({
 
       {/* 集計データ一覧（日別 / 週平均 / 月平均） */}
       {reversedBuckets.length > 0 && (
-        <div className="bg-dark-850 border border-dark-800 rounded-3xl p-4 shadow-lg space-y-3">
+        <div className="bg-dark-850 border border-dark-800 rounded-2xl p-4 space-y-3">
           <div className="flex items-center justify-between px-1">
             <div className="flex items-center gap-1.5">
               <Calendar className="w-4 h-4 text-cyan-400" />
@@ -1396,7 +1396,7 @@ export const BodyMetricsPage: React.FC<BodyMetricsPageProps> = ({
       {/* iOSショートカット設定ガイドモーダル */}
       {isGuideOpen && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-150">
-          <div className="bg-dark-850 w-full max-w-lg rounded-t-3xl sm:rounded-3xl border border-dark-700 shadow-2xl p-5 max-h-[88vh] flex flex-col">
+          <div className="bg-dark-850 w-full max-w-lg rounded-t-2xl sm:rounded-2xl border border-dark-700 shadow-2xl p-5 max-h-[88vh] flex flex-col">
             <div className="flex items-center justify-between pb-3 border-b border-dark-750 shrink-0">
               <div className="flex items-center gap-2">
                 <Scale className="w-5 h-5 text-cyan-400" />

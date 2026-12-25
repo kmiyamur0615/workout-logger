@@ -15,7 +15,7 @@ import {
   Dumbbell,
   Edit3,
   RotateCcw,
-  Sparkles,
+  SlidersHorizontal,
   Eye,
   EyeOff
 } from 'lucide-react';
@@ -359,7 +359,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       </div>
 
       {/* 1. 曜日別デフォルトメニュー設定 */}
-      <div className="bg-dark-850 border border-dark-800 rounded-3xl p-5 shadow-lg space-y-3">
+      <div className="bg-dark-850 border border-dark-800 rounded-2xl p-4 space-y-3">
         <div className="flex items-center gap-2">
           <Calendar className="w-4 h-4 text-brand-neon" />
           <h3 className="text-sm font-bold text-white">曜日別デフォルトメニュー</h3>
@@ -393,7 +393,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       </div>
 
       {/* 2. メニューテンプレート一覧・編集 */}
-      <div className="bg-dark-850 border border-dark-800 rounded-3xl p-5 shadow-lg space-y-3">
+      <div className="bg-dark-850 border border-dark-800 rounded-2xl p-4 space-y-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Dumbbell className="w-4 h-4 text-brand-neon" />
@@ -437,7 +437,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       </div>
 
       {/* 2.5 筋トレ種目の管理（追加・削除） */}
-      <div className="bg-dark-850 border border-dark-800 rounded-3xl p-5 shadow-lg space-y-3">
+      <div className="bg-dark-850 border border-dark-800 rounded-2xl p-4 space-y-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Dumbbell className="w-4 h-4 text-brand-neon" />
@@ -494,7 +494,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             onClick={() => setExerciseFilterPart('all')}
             className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold leading-snug whitespace-nowrap transition-all active:scale-95 ${
               exerciseFilterPart === 'all'
-                ? 'bg-brand-neon text-dark-950 shadow-sm shadow-brand-neon/20'
+                ? 'bg-white text-dark-950 font-semibold'
                 : 'bg-dark-800 text-slate-300 border border-dark-700'
             }`}
           >
@@ -510,7 +510,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               }}
               className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold leading-snug whitespace-nowrap transition-all active:scale-95 ${
                 exerciseFilterPart === bp.id
-                  ? 'bg-brand-neon text-dark-950 shadow-sm shadow-brand-neon/20'
+                  ? 'bg-white text-dark-950 font-semibold'
                   : 'bg-dark-800 text-slate-300 border border-dark-700'
               }`}
             >
@@ -556,7 +556,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       </div>
 
       {/* 3. 身体データ (体重・身長) */}
-      <div className="bg-dark-850 border border-dark-800 rounded-3xl p-5 shadow-lg space-y-3">
+      <div className="bg-dark-850 border border-dark-800 rounded-2xl p-4 space-y-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <User className="w-4 h-4 text-amber-400" />
@@ -686,7 +686,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       </div>
 
       {/* 4. 操作・フィードバック設定 (ハプティクス) */}
-      <div className="bg-dark-850 border border-dark-800 rounded-3xl p-5 shadow-lg space-y-3">
+      <div className="bg-dark-850 border border-dark-800 rounded-2xl p-4 space-y-3">
         <div className="flex items-center gap-2">
           <Smartphone className="w-4 h-4 text-brand-neon" />
           <h3 className="text-sm font-bold text-white">操作・フィードバック設定</h3>
@@ -722,7 +722,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       </div>
 
       {/* 5. 有酸素運動の種別管理 */}
-      <div className="bg-dark-850 border border-dark-800 rounded-3xl p-5 shadow-lg space-y-3">
+      <div className="bg-dark-850 border border-dark-800 rounded-2xl p-4 space-y-3">
         <div className="flex items-center gap-2">
           <Activity className="w-4 h-4 text-amber-400" />
           <h3 className="text-sm font-bold text-white">有酸素運動の種別管理</h3>
@@ -774,7 +774,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       </div>
 
       {/* 6. Googleスプレッドシート & ヘルスケア書き込みショートカット */}
-      <div className="bg-dark-850 border border-dark-800 rounded-3xl p-5 shadow-lg space-y-3">
+      <div className="bg-dark-850 border border-dark-800 rounded-2xl p-4 space-y-3">
         <div className="flex items-center gap-2">
           <Database className="w-4 h-4 text-brand-neon" />
           <h3 className="text-sm font-bold text-white">Googleスプレッドシート連携</h3>
@@ -884,8 +884,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
           {/* 食事・栄養データ Appleヘルスケア連携 */}
           <div>
-            <label className="block text-[11px] font-semibold text-slate-300 mb-1 flex items-center gap-1">
-              <Smartphone className="w-3.5 h-3.5 text-violet-400" />
+            <label className="block text-[11px] font-medium text-slate-300 mb-1 flex items-center gap-1">
+              <Smartphone className="w-3.5 h-3.5 text-slate-400" />
               <span>食事・栄養書き込みショートカット名</span>
             </label>
             <input
@@ -893,24 +893,24 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               value={nutritionShortcutName}
               onChange={(e) => setNutritionShortcutName(e.target.value)}
               placeholder="NutritionLoggerSync"
-              className="w-full bg-dark-800 border border-dark-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-violet-400 font-mono"
+              className="w-full bg-dark-900 border border-dark-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-slate-400 font-mono"
             />
           </div>
         </div>
       </div>
 
       {/* 6.5 AI栄養推定 (Gemini API) 設定 */}
-      <div className="bg-dark-850 border border-dark-800 rounded-3xl p-5 shadow-lg space-y-3">
+      <div className="bg-dark-850 border border-dark-800 rounded-2xl p-4 space-y-3">
         <div className="flex items-center gap-2">
-          <Sparkles className="w-4 h-4 text-violet-400" />
-          <h3 className="text-sm font-bold text-white">AI栄養推定 (Gemini API)</h3>
+          <SlidersHorizontal className="w-4 h-4 text-slate-400" />
+          <h3 className="text-sm font-semibold text-white">AI栄養推定 (Gemini API)</h3>
         </div>
         <p className="text-[11px] text-slate-400 leading-relaxed">
-          食事のテキストや写真からPFC・カロリー・塩分を自動推定します。空欄の場合はGAS側のスクリプトプロパティ（<code className="px-1 py-0.5 rounded bg-dark-900 text-violet-300 font-mono">GEMINI_API_KEY</code>）経由で動作します。
+          食事のテキストや写真からPFC・カロリー・塩分を自動推定します。空欄の場合はGAS側のスクリプトプロパティ（<code className="px-1 py-0.5 rounded bg-dark-900 text-slate-200 font-mono">GEMINI_API_KEY</code>）経由で動作します。
         </p>
 
         <div>
-          <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+          <label className="block text-[11px] font-medium text-slate-300 mb-1">
             端末ローカル Gemini API キー（任意・スプレッドシート非同期）
           </label>
           <div className="relative flex items-center">
@@ -922,7 +922,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 StorageService.saveGeminiApiKey(e.target.value);
               }}
               placeholder="AIza... (GASプロパティを使う場合は空欄)"
-              className="w-full bg-dark-800 border border-dark-700 rounded-xl pl-3 pr-10 py-2 text-xs text-white focus:outline-none focus:border-violet-400 font-mono"
+              className="w-full bg-dark-900 border border-dark-700 rounded-xl pl-3 pr-10 py-2 text-xs text-white focus:outline-none focus:border-slate-400 font-mono"
             />
             <button
               type="button"
@@ -936,13 +936,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         </div>
 
         <div>
-          <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+          <label className="block text-[11px] font-medium text-slate-300 mb-1">
             使用モデル
           </label>
           <select
             value={geminiModel}
             onChange={(e) => setGeminiModel(e.target.value)}
-            className="w-full bg-dark-800 border border-dark-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-violet-400 font-mono"
+            className="w-full bg-dark-900 border border-dark-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-slate-400 font-mono"
           >
             <option value="gemini-flash-lite-latest">gemini-flash-lite-latest (最新Flash-Lite・高速安定・推奨)</option>
             <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (超高速・軽量)</option>
@@ -951,10 +951,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           </select>
         </div>
 
-        <div className="flex items-center justify-between p-3 rounded-2xl bg-dark-900/70 border border-dark-800">
+        <div className="flex items-center justify-between p-3 rounded-xl bg-dark-900 border border-dark-800">
           <div className="pr-2">
-            <div className="text-xs font-bold text-white">初回検索した店名の定番メニューを自動DB追加</div>
-            <div className="text-[10px] text-slate-400">
+            <div className="text-xs font-medium text-white">初回検索した店名の定番メニューを自動DB追加</div>
+            <div className="text-[10px] text-slate-500">
               DB未登録の店名をWeb検索した際、裏側でその店の定番15〜20品も食品DBへ自動登録します
             </div>
           </div>
@@ -962,7 +962,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             type="button"
             onClick={() => setAutoImportStoreMenu(!autoImportStoreMenu)}
             className={`w-11 h-6 rounded-full transition-colors relative flex items-center p-0.5 shrink-0 ${
-              autoImportStoreMenu ? 'bg-sky-500' : 'bg-dark-700'
+              autoImportStoreMenu ? 'bg-brand-neon' : 'bg-dark-700'
             }`}
           >
             <span
@@ -978,14 +978,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       <button
         type="button"
         onClick={handleSaveAll}
-        className="w-full py-4 rounded-2xl bg-brand-neon hover:bg-green-400 active:scale-98 text-dark-950 font-black text-sm tracking-wide transition-all flex items-center justify-center gap-2 shadow-xl shadow-brand-neon/25"
+        className="w-full py-3.5 rounded-xl bg-white hover:bg-slate-200 active:scale-98 text-dark-950 font-semibold text-sm transition-colors flex items-center justify-center gap-2"
       >
-        <Check className="w-4 h-4 stroke-[3]" />
+        <Check className="w-4 h-4 stroke-[2.5]" />
         <span>{isSaved ? '設定を保存しました！' : '設定をすべて保存する'}</span>
       </button>
 
       {/* バックアップ */}
-      <div className="bg-dark-850 border border-dark-800 rounded-3xl p-5 shadow-lg space-y-2">
+      <div className="bg-dark-850 border border-dark-800 rounded-2xl p-4 space-y-2">
         <h3 className="text-xs font-bold text-slate-300">データバックアップ</h3>
         <button
           type="button"
@@ -998,11 +998,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       </div>
 
       {/* アプリ情報 ＆ キャッシュクリア */}
-      <div className="bg-dark-850 border border-dark-800 rounded-3xl p-5 shadow-lg space-y-3">
+      <div className="bg-dark-850 border border-dark-800 rounded-2xl p-4 space-y-3">
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold text-slate-300">アプリバージョン</span>
-          <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-brand-neon/15 text-brand-neon font-bold">
-            v2.3 (食品DB 5倍拡充・3,400品超)
+          <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-md bg-dark-800 border border-dark-700 text-slate-200 font-medium">
+            v2.4 (ミニマルデザイン刷新)
           </span>
         </div>
         <p className="text-[10px] text-slate-400 leading-relaxed">
@@ -1035,7 +1035,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       {/* メニュー編集モーダル */}
       {isMenuModalOpen && editingMenu && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
-          <div className="bg-dark-900 border border-dark-700 w-full max-w-sm rounded-3xl p-5 shadow-2xl max-h-[85vh] flex flex-col">
+          <div className="bg-dark-900 border border-dark-700 w-full max-w-sm rounded-2xl p-5 shadow-2xl max-h-[85vh] flex flex-col">
             <h3 className="font-bold text-white text-base mb-3 pb-2 border-b border-dark-800">
               メニューを編集
             </h3>
@@ -1186,7 +1186,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               <button
                 type="button"
                 onClick={handleSaveMenuModal}
-                className="flex-1 py-2.5 rounded-xl bg-brand-neon text-dark-950 text-xs font-bold shadow-md shadow-brand-neon/20"
+                className="flex-1 py-2.5 rounded-xl bg-white hover:bg-slate-200 text-dark-950 text-xs font-semibold"
               >
                 保存する
               </button>

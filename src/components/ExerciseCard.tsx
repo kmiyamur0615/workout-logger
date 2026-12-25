@@ -63,7 +63,7 @@ const SetFieldInput: React.FC<SetFieldInputProps> = ({
       onBlur={handleBlur}
       onChange={handleChange}
       placeholder={placeholder}
-      className="w-full min-w-0 py-2 px-1 rounded-xl font-mono font-bold text-base text-center transition-all bg-dark-750 text-white placeholder-slate-500 border border-dark-700 focus:outline-none focus:border-brand-neon focus:ring-2 focus:ring-brand-neon/40"
+      className="w-full min-w-0 py-2 px-1 rounded-lg font-mono font-semibold text-base text-center transition-colors bg-dark-900 text-white placeholder-slate-600 border border-dark-700 focus:outline-none focus:border-slate-400"
     />
   );
 };
@@ -90,11 +90,11 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = ({
   const pastMax1RM = previousLog?.max1RMRecord?.estimated1RM || 0;
 
   return (
-    <div className="bg-dark-850 border border-dark-700/80 rounded-2xl p-3.5 mb-4 shadow-lg transition-all">
+    <div className="bg-dark-850 border border-dark-800 rounded-xl p-3.5 mb-3">
       {/* 種目ヘッダー */}
-      <div className="flex items-center justify-between pb-3 border-b border-dark-750">
+      <div className="flex items-center justify-between pb-2.5 border-b border-dark-800">
         <div className="flex-1 mr-2">
-          <h2 className="text-base font-bold text-white tracking-tight leading-snug">
+          <h2 className="text-[15px] font-semibold text-white tracking-tight leading-snug">
             {exercise.exerciseName}
           </h2>
           {exercise.note && (
@@ -136,7 +136,7 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = ({
             return (
               <div
                 key={set.id}
-                className="flex items-center gap-1.5 p-2 rounded-xl bg-dark-800/80 border border-dark-700/60 transition-all"
+                className="flex items-center gap-1.5 p-1.5 rounded-lg bg-dark-800/70 border border-dark-800"
               >
                 {/* セット番号 ＆ 削除 */}
                 <div className="w-9 shrink-0 flex items-center gap-0.5 font-mono text-xs font-bold text-slate-300">
@@ -166,10 +166,10 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = ({
                         });
                       }
                     }}
-                    className={`w-6 h-6 rounded-full shrink-0 flex items-center justify-center transition-all ${
+                    className={`w-6 h-6 rounded-md shrink-0 flex items-center justify-center transition-colors ${
                       prevSetInCard
-                        ? 'bg-brand-neon/15 text-brand-neon border border-brand-neon/40 hover:bg-brand-neon/25 active:scale-90 shadow-sm'
-                        : 'bg-dark-850 text-slate-600 border border-dark-750 opacity-30 cursor-default'
+                        ? 'bg-dark-750 text-slate-300 border border-dark-700 hover:bg-dark-700 hover:text-white active:scale-90'
+                        : 'bg-dark-850 text-slate-600 border border-dark-800 opacity-30 cursor-default'
                     }`}
                     title={prevSetInCard ? '上の行の重量をコピー' : ''}
                     aria-label="上の行の重量をコピー"
@@ -199,10 +199,10 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = ({
                         });
                       }
                     }}
-                    className={`w-6 h-6 rounded-full shrink-0 flex items-center justify-center transition-all ${
+                    className={`w-6 h-6 rounded-md shrink-0 flex items-center justify-center transition-colors ${
                       prevSetInCard
-                        ? 'bg-brand-neon/15 text-brand-neon border border-brand-neon/40 hover:bg-brand-neon/25 active:scale-90 shadow-sm'
-                        : 'bg-dark-850 text-slate-600 border border-dark-750 opacity-30 cursor-default'
+                        ? 'bg-dark-750 text-slate-300 border border-dark-700 hover:bg-dark-700 hover:text-white active:scale-90'
+                        : 'bg-dark-850 text-slate-600 border border-dark-800 opacity-30 cursor-default'
                     }`}
                     title={prevSetInCard ? '上の行の回数をコピー' : ''}
                     aria-label="上の行の回数をコピー"
@@ -223,25 +223,25 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = ({
                 <div className="w-16 shrink-0">
                   {rm > 0 ? (
                     <div
-                      className={`py-1.5 px-1 rounded-xl border text-center font-mono transition-all ${
+                      className={`py-1.5 px-1 rounded-lg border text-center font-mono ${
                         isNewPR
-                          ? 'bg-amber-500/15 border-amber-400/50 text-amber-300'
-                          : 'bg-dark-900/70 border-dark-700/80 text-brand-neon'
+                          ? 'bg-amber-500/10 border-amber-500/40 text-amber-300'
+                          : 'bg-dark-900 border-dark-800 text-slate-200'
                       }`}
                       title={`推定1RM: ${rm}kg`}
                     >
-                      <div className="text-xs font-extrabold leading-tight">
+                      <div className="text-xs font-semibold leading-tight">
                         {rm}
-                        <span className="text-[9px] font-normal text-slate-400 ml-0.5">kg</span>
+                        <span className="text-[9px] font-normal text-slate-500 ml-0.5">kg</span>
                       </div>
                       {isNewPR && (
-                        <div className="text-[8px] font-black text-amber-400 leading-none mt-0.5">
-                          MAX更新!
+                        <div className="text-[8px] font-bold text-amber-400 leading-none mt-0.5">
+                          PR
                         </div>
                       )}
                     </div>
                   ) : (
-                    <div className="py-2 px-1 rounded-xl bg-dark-900/40 border border-dark-800 text-center font-mono text-xs text-slate-600">
+                    <div className="py-2 px-1 rounded-lg bg-dark-900/40 border border-dark-800 text-center font-mono text-xs text-slate-600">
                       -
                     </div>
                   )}
@@ -256,7 +256,7 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = ({
           <button
             type="button"
             onClick={() => onAddSet(exercise.id)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-dark-750 hover:bg-dark-700 active:scale-95 text-xs font-semibold text-brand-neon transition-all"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-dark-800 hover:bg-dark-750 active:scale-95 text-xs font-medium text-slate-200 border border-dark-700 transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>セットを追加</span>

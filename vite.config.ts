@@ -13,8 +13,8 @@ export default defineConfig({
         name: 'Workout Logger',
         short_name: 'WorkoutLog',
         description: 'iPhoneブラウザ・PWAに最適化した高速筋トレ記録アプリ',
-        theme_color: '#111318',
-        background_color: '#111318',
+        theme_color: '#0b0b0d',
+        background_color: '#0b0b0d',
         display: 'standalone',
         orientation: 'portrait',
         icons: [
