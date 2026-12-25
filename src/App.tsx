@@ -7,7 +7,8 @@ import { WorkoutPage } from './pages/WorkoutPage';
 import { CardioPage } from './pages/CardioPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { SettingsPage } from './pages/SettingsPage';
-import { StorageService, normalizeSessionId, isPresetFoodId } from './services/storage';
+import { StorageService, normalizeSessionId, isPresetFoodId, ALL_PRESET_FOODS } from './services/storage';
+import { normalizeBrandName, buildFoodDedupeKey, cleanupUserFoodMasters } from './services/foodCatalogUtils';
 import { GasApiService } from './services/gasApi';
 import { fetchStoreMenuBulkWithAI } from './services/nutritionAi';
 import { 
@@ -532,7 +533,12 @@ export function App() {
               }
             }
           });
-          mergedFoods = Array.from(foodMap.values()).sort((a, b) => (b.usageCount || 0) - (a.usageCount || 0));
+          const rawMerged = Array.from(foodMap.values()).sort((a, b) => (b.usageCount || 0) - (a.usageCount || 0));
+          const cleaned = cleanupUserFoodMasters(rawMerged, ALL_PRESET_FOODS);
+          mergedFoods = cleaned.items;
+          if (cleaned.changed) {
+            shouldUploadFoods = true;
+          }
           StorageService.saveFoodMasters(mergedFoods);
           setFoodMasters(StorageService.getMergedFoodMasters());
         } else if (localFoods.length > 0) {
@@ -1072,12 +1078,12 @@ export function App() {
   };
 
   const handleTriggerAutoImportStore = (rawBrand: string) => {
-    const brand = rawBrand.trim();
+    const brand = normalizeBrandName(rawBrand) || '';
     if (!brand || brand.length < 2) return;
     const currentSettings = StorageService.getSettings();
     if (currentSettings.autoImportStoreMenu === false) return;
 
-    const norm = (s?: string) => (s || '').trim().replace(/[\s　]+/g, '').toLowerCase();
+    const norm = (s?: string) => (normalizeBrandName(s) || '').replace(/[\s　]+/g, '').toLowerCase();
     const normBrand = norm(brand);
     if (autoImportedBrandsRef.current.has(normBrand)) return;
 
@@ -1121,15 +1127,15 @@ export function App() {
           const existingKeys = new Set(
             existingMerged
               .filter(f => !f.isMealSet)
-              .map(f => `${norm(f.brand)}__${norm(f.name)}`)
+              .map(f => buildFoodDedupeKey(f.brand, f.name))
           );
 
           const toSave: FoodMasterItem[] = [];
           res.items.forEach((it, idx) => {
-            const cleanBrand = (it.brand || brand).trim();
+            const cleanBrand = normalizeBrandName(it.brand || brand) || brand;
             const cleanName = (it.name || '').trim();
             if (!cleanName) return;
-            const k = `${norm(cleanBrand)}__${norm(cleanName)}`;
+            const k = buildFoodDedupeKey(cleanBrand, cleanName);
             if (existingKeys.has(k)) return;
             existingKeys.add(k);
             toSave.push({

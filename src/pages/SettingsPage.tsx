@@ -1002,7 +1002,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold text-slate-300">アプリバージョン</span>
           <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-md bg-dark-800 border border-dark-700 text-slate-200 font-medium">
-            v2.4 (ミニマルデザイン刷新)
+            v2.4.1 (食品DB重複整理・表記ゆれ統合)
           </span>
         </div>
         <p className="text-[10px] text-slate-400 leading-relaxed">

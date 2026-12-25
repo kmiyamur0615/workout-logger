@@ -24,12 +24,16 @@ import {
   INITIAL_PAST_SESSIONS,
   INITIAL_CARDIO_TYPES,
   INITIAL_CARDIO_LOGS,
-  INITIAL_NUTRITION_GOAL,
-  INITIAL_FOOD_MASTERS
+  INITIAL_NUTRITION_GOAL
 } from '../mock/initialData';
 import { CHAIN_FOOD_CATALOG } from '../data/chainFoodCatalog';
 import { GENERAL_FOOD_CATALOG } from '../data/generalFoodCatalog';
 import { EXPANDED_FOOD_CATALOG } from '../data/expandedFoodCatalog';
+import {
+  normalizeBrandName,
+  buildFoodDedupeKey,
+  cleanupUserFoodMasters,
+} from './foodCatalogUtils';
 
 export const ALL_PRESET_FOODS: FoodMasterItem[] = [
   ...GENERAL_FOOD_CATALOG,
@@ -1031,28 +1035,30 @@ export const StorageService = {
     return this.getMealLogs();
   },
 
-  // マイフード・定番セットマスタ（ユーザー保存分：GAS同期対象）
+  // マイフード・定番セットマスタ（ユーザー保存分：GAS同期対象・ブランド正規化＆重複名寄せ済）
   getFoodMasters(): FoodMasterItem[] {
     const stored = localStorage.getItem(KEYS.FOOD_MASTERS);
     if (stored === null) {
-      setStored(KEYS.FOOD_MASTERS, INITIAL_FOOD_MASTERS);
-      return INITIAL_FOOD_MASTERS;
+      setStored(KEYS.FOOD_MASTERS, []);
+      return [];
     }
-    const list = getStored<FoodMasterItem[]>(KEYS.FOOD_MASTERS, INITIAL_FOOD_MASTERS);
-    return list
+    const rawList = getStored<FoodMasterItem[]>(KEYS.FOOD_MASTERS, []);
+    const { items: cleaned, changed } = cleanupUserFoodMasters(rawList, ALL_PRESET_FOODS);
+    if (changed) {
+      setStored(KEYS.FOOD_MASTERS, cleaned);
+    }
+    return cleaned
       .filter(f => f && f.id && f.name)
       .sort((a, b) => (b.usageCount || 0) - (a.usageCount || 0));
   },
 
-  // ユーザー保存分 ＋ 内蔵カタログ（一般食品＋チェーン店27店舗：削除済みを除外・重複マージ）
+  // ユーザー保存分 ＋ 内蔵カタログ（一般食品＋チェーン店・コンビニ等：削除済みを除外・表記ゆれ吸収マージ）
   getMergedFoodMasters(): FoodMasterItem[] {
     const userFoods = this.getFoodMasters();
     const deletedSet = new Set(this.getDeletedFoodIds());
     const userIdSet = new Set(userFoods.map(f => f.id));
-    const normKey = (brand?: string, name?: string) =>
-      `${(brand || '').trim().replace(/[\s　]+/g, '').toLowerCase()}__${(name || '').trim().replace(/[\s　]+/g, '').toLowerCase()}`;
     const userNameKeys = new Set(
-      userFoods.filter(f => !f.isMealSet).map(f => normKey(f.brand, f.name))
+      userFoods.filter(f => !f.isMealSet).map(f => buildFoodDedupeKey(f.brand, f.name))
     );
 
     const catalogAdditions = ALL_PRESET_FOODS.filter(
@@ -1062,7 +1068,7 @@ export const StorageService = {
         item.name &&
         !deletedSet.has(item.id) &&
         !userIdSet.has(item.id) &&
-        !userNameKeys.has(normKey(item.brand, item.name))
+        !userNameKeys.has(buildFoodDedupeKey(item.brand, item.name))
     );
 
     return [...userFoods, ...catalogAdditions].sort((a, b) => {
@@ -1122,8 +1128,6 @@ export const StorageService = {
       return this.getFoodMasters();
     }
     const nowIso = new Date().toISOString();
-    const normKey = (brand?: string, name?: string) =>
-      `${(brand || '').trim().replace(/[\s　]+/g, '').toLowerCase()}__${(name || '').trim().replace(/[\s　]+/g, '').toLowerCase()}`;
 
     const existing = [...this.getFoodMasters()];
     const byId = new Map<string, number>();
@@ -1131,7 +1135,7 @@ export const StorageService = {
     existing.forEach((f, idx) => {
       byId.set(f.id, idx);
       if (!f.isMealSet) {
-        byBrandName.set(normKey(f.brand, f.name), idx);
+        byBrandName.set(buildFoodDedupeKey(f.brand, f.name), idx);
       }
     });
 
@@ -1144,11 +1148,12 @@ export const StorageService = {
       if (!raw || !raw.id || !raw.name) return;
       const stamped: FoodMasterItem = {
         ...raw,
+        brand: normalizeBrandName(raw.brand),
         updatedAt: raw.updatedAt || nowIso,
       };
       clearedDeletedIds.push(stamped.id);
 
-      const key = !stamped.isMealSet ? normKey(stamped.brand, stamped.name) : '';
+      const key = !stamped.isMealSet ? buildFoodDedupeKey(stamped.brand, stamped.name) : '';
       const matchExisting =
         byId.get(stamped.id) ?? (key ? byBrandName.get(key) : undefined);
 
